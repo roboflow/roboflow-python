@@ -45,6 +45,28 @@ class TestAutolabelModels(unittest.TestCase):
         self.assertIn("gemini-3-8-flash-boxes", result.output)
         mock_api.assert_called_once_with("key", "ws")
 
+    @patch("roboflow.adapters.rfapi.list_autolabel_models")
+    @patch(_RESOLVE_WORKSPACE, return_value=("ws", "key"))
+    def test_table_shows_the_project_types_each_model_labels(self, _resolve, mock_api):
+        mock_api.return_value = {
+            "models": [
+                {"id": "gemini-4-argon-keypoints", "projectTypes": ["keypoint-detection"]},
+                {
+                    "id": "sam3-rle",
+                    "projectTypes": None,
+                    "excludedProjectTypes": ["classification", "keypoint-detection"],
+                },
+                {"id": "any-type-model", "projectTypes": None},
+            ]
+        }
+        result = runner.invoke(app, ["autolabel", "models"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        lines = {line.split()[0]: line for line in result.output.splitlines() if line.strip()}
+        self.assertIn("PROJECT TYPES", lines["ID"])
+        self.assertIn("keypoint-detection", lines["gemini-4-argon-keypoints"])
+        self.assertIn("all but classification, keypoint-detection", lines["sam3-rle"])
+        self.assertIn(" all ", lines["any-type-model"])
+
     @patch("roboflow.adapters.rfapi.list_autolabel_models", return_value={"models": [{"id": "sam3-rle"}]})
     @patch(_RESOLVE_WORKSPACE, return_value=("ws", "key"))
     def test_json_output(self, _resolve, _mock_api):
@@ -200,6 +222,27 @@ class TestAutolabelStart(unittest.TestCase):
             model_options={"outputFormat": "polygon"},
             existing_annotations=None,
             keypoint_confidence_threshold=None,
+            size_filter=None,
+        )
+
+    @patch("roboflow.util.http.requests.post")
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_size_flags_send_only_the_bounds_given(self, _resolve, mock_post):
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {"jobId": "job-1"}
+        result = runner.invoke(
+            app,
+            ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "gpt-6-2-sol-boxes"]
+            + ["--min-width", "20", "--max-width", "400.5", "--min-height", "0"],
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "batchId": "batch-1",
+                "modelType": "gpt-6-2-sol-boxes",
+                "sizeFilter": {"minWidth": 20.0, "maxWidth": 400.5, "minHeight": 0.0},
+            },
         )
 
     @patch("roboflow.util.http.requests.post")
