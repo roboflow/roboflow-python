@@ -1756,16 +1756,27 @@ class Workspace:
         List the foundation models available for hosted auto-labeling in this workspace.
 
         Returns ``{models: [...]}``. Each entry's ``id`` (e.g.
-        ``gpt-6-astra-boxes``, ``sam3-rle``, ``gemini-3-8-flash-boxes``) is a valid
-        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``.
-        Entries carry ``guidance`` on when to prefer each model, the
-        ``projectTypes`` they support, ``ontologyFormat``, ``creditsPerImage``,
-        ``isDefault``, and ``available`` with an ``unavailableReason`` when the
-        workspace plan blocks a model.
+        ``gpt-6-2-sol-boxes``, ``sam3-rle``, ``gemini-4-argon-keypoints``) is a valid
+        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``;
+        an id in its ``aliases`` works too. Entries carry ``name``,
+        ``labelType`` (e.g. ``"Keypoint labels"``), ``guidance`` on when to
+        prefer each model, the ``projectTypes`` they label (``None`` means every
+        type but ``excludedProjectTypes``), ``multilabel`` on classification
+        models (which label mode they take), ``outputFormat``,
+        ``ontologyFormat``, ``fixedConfidence``, ``defaultConfidenceThreshold``
+        when a job starts at one, ``minClasses`` / ``maxClasses`` when the
+        model limits the class count, ``creditsPerImage``, ``isDefault``, and
+        ``available`` with an ``unavailableReason`` when the workspace plan
+        blocks a model.
 
         Example:
             >>> for m in ws.autolabel_models()["models"]:
             ...     print(m["id"], m["available"])
+
+            The models that label a keypoint-detection project:
+
+            >>> [m["id"] for m in ws.autolabel_models()["models"]
+            ...  if "keypoint-detection" in (m["projectTypes"] or [])]
         """
         return rfapi.list_autolabel_models(self.__api_key, self.url)
 

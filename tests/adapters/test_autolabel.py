@@ -83,6 +83,7 @@ class TestAutolabelAdapters(unittest.TestCase):
             model_options={"modelId": "proj/3"},
             existing_annotations="merge",
             keypoint_confidence_threshold=0.7,
+            size_filter={"minWidth": 20, "maxWidth": 400},
         )
         self.assertEqual(
             mock_post.call_args.kwargs["json"],
@@ -99,6 +100,7 @@ class TestAutolabelAdapters(unittest.TestCase):
                 "preserveExistingAnnotations": True,
                 "mergeExistingAnnotations": True,
                 "keypointConfidenceThreshold": 0.7,
+                "sizeFilter": {"minWidth": 20, "maxWidth": 400},
             },
         )
 
