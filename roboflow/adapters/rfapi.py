@@ -1506,6 +1506,15 @@ def _autolabel_response(response):
     return _json_response_or_raise(response)
 
 
+def _reference_examples_payload(image_ids):
+    """``referenceExamples``: each labeled image of the project the model sees, by its id."""
+    if image_ids is None:
+        return None
+    if isinstance(image_ids, str):
+        image_ids = [image_ids]
+    return [{"imageId": image_id} for image_id in image_ids]
+
+
 def list_autolabel_models(api_key, workspace_url):
     """Fetch the foundation-model catalog for hosted auto-labeling.
 
@@ -1531,6 +1540,7 @@ def preview_autolabel(
     image,
     ontology=None,
     confidence_threshold=None,
+    reference_examples=None,
 ):
     """Preview one image with a foundation model before starting a job.
 
@@ -1538,6 +1548,8 @@ def preview_autolabel(
     created and no credits are spent. ``image`` is
     ``{"type": "url" | "base64", "value": ...}`` and ``ontology`` is keyed by
     prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``reference_examples`` lists the ids of labeled images of the project the
+    model sees as examples (Label by Example); see ``Project.autolabel``.
     Returns
     ``{model, predictions, summary, blockErrors?}``.
     """
@@ -1546,6 +1558,8 @@ def preview_autolabel(
         payload["ontology"] = ontology
     if confidence_threshold is not None:
         payload["confidenceThreshold"] = confidence_threshold
+    if reference_examples is not None:
+        payload["referenceExamples"] = _reference_examples_payload(reference_examples)
     response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/autolabel/preview",
         params={"api_key": api_key},
@@ -1571,6 +1585,7 @@ def start_autolabel_job(
     existing_annotations=None,
     keypoint_confidence_threshold=None,
     size_filter=None,
+    reference_examples=None,
     workflow_id=None,
     selected_output_name=None,
     image_input_name=None,
@@ -1601,7 +1616,9 @@ def start_autolabel_job(
     predicted keypoint needs to be saved as visible; the server default is
     0.6. ``size_filter`` is sent as ``sizeFilter``: any of ``minWidth``,
     ``maxWidth``, ``minHeight`` and ``maxHeight`` in image pixels, e.g.
-    ``{"minWidth": 20, "maxWidth": 400}``. Returns
+    ``{"minWidth": 20, "maxWidth": 400}``. ``reference_examples`` lists the
+    ids of labeled images of the project the model sees as examples (Label by
+    Example), sent as ``referenceExamples``. Returns
     ``{jobId, annotationJobId, message}``.
 
     Raises:
@@ -1618,6 +1635,7 @@ def start_autolabel_job(
         "modelOptions": model_options,
         "keypointConfidenceThreshold": keypoint_confidence_threshold,
         "sizeFilter": size_filter,
+        "referenceExamples": _reference_examples_payload(reference_examples),
         "workflowId": workflow_id,
         "workspaceName": workspace_url if workflow_id is not None else None,
         "selectedOutputName": selected_output_name,

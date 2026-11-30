@@ -59,13 +59,32 @@ class TestAutolabelModels(unittest.TestCase):
                 {"id": "any-type-model", "projectTypes": None},
             ]
         }
-        result = runner.invoke(app, ["autolabel", "models"])
+        # Wide enough that no cell is cut to fit the terminal.
+        result = runner.invoke(app, ["autolabel", "models"], env={"COLUMNS": "200"})
         self.assertEqual(result.exit_code, 0, result.output)
         lines = {line.split()[0]: line for line in result.output.splitlines() if line.strip()}
         self.assertIn("PROJECT TYPES", lines["ID"])
         self.assertIn("keypoint-detection", lines["gemini-4-argon-keypoints"])
         self.assertIn("all but classification, keypoint-detection", lines["sam3-rle"])
         self.assertIn(" all ", lines["any-type-model"])
+
+    @patch("roboflow.adapters.rfapi.list_autolabel_models")
+    @patch(_RESOLVE_WORKSPACE, return_value=("ws", "key"))
+    def test_table_marks_the_models_that_take_reference_examples(self, _resolve, mock_api):
+        mock_api.return_value = {
+            "models": [
+                {"id": "gemini-4-argon-boxes", "takesReferenceExamples": True},
+                {"id": "sam3-rle", "takesReferenceExamples": False},
+            ]
+        }
+        result = runner.invoke(app, ["autolabel", "models"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        rows = [line for line in result.output.splitlines() if line.strip()]
+        start = rows[0].index("EXAMPLES")
+        self.assertEqual(
+            {row.split()[0]: row[start:].strip() for row in rows[2:]},
+            {"gemini-4-argon-boxes": "yes", "sam3-rle": ""},
+        )
 
     @patch("roboflow.adapters.rfapi.list_autolabel_models", return_value={"models": [{"id": "sam3-rle"}]})
     @patch(_RESOLVE_WORKSPACE, return_value=("ws", "key"))
@@ -117,6 +136,7 @@ class TestAutolabelPreview(unittest.TestCase):
             image={"type": "url", "value": "https://example.com/cat.jpg"},
             ontology={"cat": "cat", "dog": "dog"},
             confidence_threshold=0.4,
+            reference_examples=None,
         )
 
     @patch("roboflow.adapters.rfapi.preview_autolabel", return_value={})
@@ -223,6 +243,7 @@ class TestAutolabelStart(unittest.TestCase):
             existing_annotations=None,
             keypoint_confidence_threshold=None,
             size_filter=None,
+            reference_examples=None,
         )
 
     @patch("roboflow.util.http.requests.post")
@@ -242,6 +263,26 @@ class TestAutolabelStart(unittest.TestCase):
                 "batchId": "batch-1",
                 "modelType": "gpt-6-2-sol-boxes",
                 "sizeFilter": {"minWidth": 20.0, "maxWidth": 400.5, "minHeight": 0.0},
+            },
+        )
+
+    @patch("roboflow.util.http.requests.post")
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_reference_example_flags_send_the_image_ids(self, _resolve, mock_post):
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {"jobId": "job-1"}
+        result = runner.invoke(
+            app,
+            ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "gemini-4-argon-boxes"]
+            + ["--reference-example", "img-1", "--reference-example", "img-2"],
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "batchId": "batch-1",
+                "modelType": "gemini-4-argon-boxes",
+                "referenceExamples": [{"imageId": "img-1"}, {"imageId": "img-2"}],
             },
         )
 

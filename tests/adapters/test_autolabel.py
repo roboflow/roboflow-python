@@ -105,6 +105,32 @@ class TestAutolabelAdapters(unittest.TestCase):
         )
 
     @patch("roboflow.util.http.requests.post")
+    def test_reference_examples_are_sent_as_image_ids(self, mock_post):
+        mock_post.return_value = _response({"jobId": "job-1"})
+        image = {"type": "url", "value": "https://example.com/cat.jpg"}
+
+        rfapi.preview_autolabel(
+            "key", "ws", "proj", model_type="gemini-4-argon-boxes", image=image, reference_examples=["img-1", "img-2"]
+        )
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "modelType": "gemini-4-argon-boxes",
+                "image": image,
+                "referenceExamples": [{"imageId": "img-1"}, {"imageId": "img-2"}],
+            },
+        )
+
+        # One id on its own is one example, not one per character.
+        rfapi.start_autolabel_job(
+            "key", "ws", "proj", batch_id="batch-1", model_type="gemini-4-argon-boxes", reference_examples="img-1"
+        )
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {"batchId": "batch-1", "modelType": "gemini-4-argon-boxes", "referenceExamples": [{"imageId": "img-1"}]},
+        )
+
+    @patch("roboflow.util.http.requests.post")
     def test_start_workflow_job_contract(self, mock_post):
         mock_post.return_value = _response({"jobId": "job-1"})
 

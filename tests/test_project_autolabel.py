@@ -34,6 +34,7 @@ class TestProjectAutolabel(RoboflowTest):
             existing_annotations=None,
             keypoint_confidence_threshold=None,
             size_filter=None,
+            reference_examples=None,
         )
 
     @patch("roboflow.adapters.rfapi.start_autolabel_job", return_value={"jobId": "job-1"})
@@ -121,6 +122,7 @@ class TestProjectAutolabel(RoboflowTest):
             existing_annotations="merge",
             keypoint_confidence_threshold=None,
             size_filter=None,
+            reference_examples=None,
             workflow_id="vehicle-detector",
             selected_output_name="predictions",
             image_input_name=None,
@@ -152,7 +154,20 @@ class TestProjectAutolabel(RoboflowTest):
             image={"type": "url", "value": "https://example.com/cat.jpg"},
             ontology={"cat": "cat"},
             confidence_threshold=0.3,
+            reference_examples=None,
         )
+
+    @patch("roboflow.adapters.rfapi.preview_autolabel", return_value={"predictions": []})
+    @patch("roboflow.adapters.rfapi.start_autolabel_job", return_value={"jobId": "job-1"})
+    def test_autolabel_forwards_reference_examples(self, mock_start, mock_preview):
+        examples = ["image-1", "image-2"]
+        self.project.autolabel_preview(
+            "gemini-4-argon-boxes", "https://example.com/cat.jpg", reference_examples=examples
+        )
+        self.project.autolabel("batch-1", "gemini-4-argon-boxes", reference_examples=examples)
+
+        self.assertEqual(mock_preview.call_args.kwargs["reference_examples"], examples)
+        self.assertEqual(mock_start.call_args.kwargs["reference_examples"], examples)
 
     @patch("roboflow.adapters.rfapi.get_autolabel_job", return_value={"status": "done"})
     def test_autolabel_job_wrappers_delegate(self, mock_get):
