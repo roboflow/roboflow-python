@@ -33,7 +33,8 @@ All notable changes to this project will be documented in this file.
   the project, with their boxes of the job's classes, before every image it
   labels. `Project.autolabel_preview` and `roboflow autolabel preview` take
   them too, and `roboflow autolabel models` marks the models that take them
-  (`takesReferenceExamples` in `Workspace.autolabel_models()`).
+  (`takesReferenceExamples` in `Workspace.autolabel_models()`)
+  ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
 
 ### Changed
 
