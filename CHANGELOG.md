@@ -24,7 +24,8 @@ All notable changes to this project will be documented in this file.
   Workflow's URL, `class_mapping` maps each class it outputs to a project
   class (classes left out are dropped), and every mapped class starts at
   `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
-  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs.
+  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs
+  ([#594](https://github.com/roboflow/roboflow-python/pull/594)).
 
 ### Changed
 
