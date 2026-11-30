@@ -12,11 +12,11 @@ All notable changes to this project will be documented in this file.
   in image pixels. Each bound is optional and inclusive; a polygon, mask or
   keypoint instance is measured by the box around it, and classification
   projects ignore the filter. Sent as the API's `sizeFilter`
-  ([#PR](https://github.com/roboflow/roboflow-python/pull/PR)).
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 - `roboflow autolabel models` shows the project types each model labels, now
   that the catalog has keypoint and classification models besides detection
   and segmentation ones
-  ([#PR](https://github.com/roboflow/roboflow-python/pull/PR)).
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 
 ### Changed
 
@@ -25,7 +25,7 @@ All notable changes to this project will be documented in this file.
   class skeleton's keypoints and ignore `keypoint_confidence_threshold`, and
   use current model ids in their examples: `gpt-6-astra-boxes` still runs but
   is no longer listed by `Workspace.autolabel_models()`
-  ([#PR](https://github.com/roboflow/roboflow-python/pull/PR)).
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 
 ## 1.7.4
 
