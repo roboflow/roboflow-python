@@ -5,7 +5,7 @@ import sys
 import time
 import warnings
 from datetime import datetime
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import filetype
 
@@ -18,6 +18,7 @@ from roboflow.util.autolabel_utils import Ontology as _AutolabelOntology
 from roboflow.util.autolabel_utils import image_payload as _autolabel_image_payload
 from roboflow.util.autolabel_utils import ontology_payload as _autolabel_ontology_payload
 from roboflow.util.autolabel_utils import resolve_model as _resolve_autolabel_model
+from roboflow.util.autolabel_utils import resolve_workflow as _resolve_autolabel_workflow
 from roboflow.util.general import Retry
 from roboflow.util.image_utils import load_labelmap
 from roboflow.util.search_utils import normalize_media_types
@@ -1437,8 +1438,22 @@ class Project:
         existing_annotations: Optional[str] = None,
         keypoint_confidence_threshold: Optional[float] = None,
         size_filter: Optional[Dict[str, float]] = None,
+        class_mapping: Optional[Dict[str, str]] = None,
+        workflow_output: Optional[str] = None,
+        workflow_inputs: Optional[Dict[str, Any]] = None,
+        workflow_image_input: Optional[str] = None,
     ) -> Dict:
         """Start a hosted auto-label job over a batch of images, or of videos.
+
+        With ``model_type="workflow"``, a saved Workflow labels the batch:
+        ``model`` is its URL slug (the URL column of ``roboflow workflow list``,
+        the ``workflow_id`` in its deploy code). Name the Workflow output that
+        holds the predictions in ``workflow_output`` and map the classes it
+        outputs to project classes in ``class_mapping``; only mapped classes are
+        saved. ``ontology`` does not apply. Every project class the mapping
+        writes gets ``confidence`` (0.5 when omitted), or set them one by one
+        in ``confidence_thresholds``. The job runs the Workflow's published
+        version, not its draft.
 
         Keypoint-detection projects are labeled with a trained keypoint model
         (``model_type="roboflow"``) or with a model from
@@ -1463,10 +1478,12 @@ class Project:
                 ``"gemini-4-argon-keypoints"``), or ``"video-segment"`` on an
                 action-recognition project. For
                 ``model_type="roboflow"``, a Roboflow model id such as
-                ``"project-slug/3"`` or ``"workspace-slug/model-id"``.
+                ``"project-slug/3"`` or ``"workspace-slug/model-id"``. For
+                ``model_type="workflow"``, the URL slug of a saved Workflow in
+                this workspace.
             model_type: ``"foundational"`` (hosted foundation model, sent as-is;
-                the backend resolves catalog ids) or ``"roboflow"`` (a
-                Roboflow-trained model).
+                the backend resolves catalog ids), ``"roboflow"`` (a
+                Roboflow-trained model) or ``"workflow"`` (a saved Workflow).
             ontology: ``{"text prompt": "class name"}`` -- keyed by prompt, not
                 by class, so several prompts can collapse onto one output class
                 (``{"kitten": "cat", "tabby": "cat"}`` labels both as ``cat``).
@@ -1486,9 +1503,12 @@ class Project:
                 the UI slider). Ignored when ``confidence_thresholds`` is set.
                 When both are omitted, a model that lists a
                 ``defaultConfidenceThreshold`` in ``Workspace.autolabel_models()``
-                starts every class at it.
+                starts every class at it, and a Workflow job starts every
+                mapped class at 0.5.
             confidence_thresholds: Per-class threshold override, e.g.
-                ``{"cat": 0.5, "dog": 0.6}``.
+                ``{"cat": 0.5, "dog": 0.6}``. For a Workflow job, keyed by
+                project class, with an entry for every class
+                ``class_mapping`` maps to.
             run_nms: Whether to run non-max suppression (server default: True).
             reviewer_email: Reviewer for the resulting annotation job. Must be a
                 workspace member; defaults to the workspace owner.
@@ -1524,10 +1544,26 @@ class Project:
                 keypoint instance is measured by the box around it.
                 Classification projects ignore it, and the server refuses a
                 minimum above its maximum (``INVALID_SIZE_FILTER``).
+            class_mapping: Workflow jobs only, required. Maps each class the
+                Workflow outputs to the project class it is saved as, e.g.
+                ``{"car": "vehicle", "truck": "vehicle"}``. Classes the
+                Workflow outputs that are not in it are dropped.
+            workflow_output: Workflow jobs only, required. The name of the
+                Workflow output that holds the predictions, e.g.
+                ``"predictions"``.
+            workflow_inputs: Workflow jobs only. Values for the Workflow's
+                other inputs, by input name, e.g. ``{"confidence": 0.3}``.
+            workflow_image_input: Workflow jobs only. The Workflow input that
+                takes the image (server default: ``"image"``).
 
         Returns:
             Dict: ``{jobId, annotationJobId, message}``. Poll progress with
             ``autolabel_job(jobId)``.
+
+        Raises:
+            ValueError: an unknown ``model_type``, a Workflow job without
+                ``workflow_output`` or ``class_mapping``, or a Workflow option
+                on another model type.
 
         Example:
             >>> job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes",
@@ -1544,6 +1580,14 @@ class Project:
             >>> job = project.autolabel("video-batch-id", model="video-segment",
             ...                         ontology={"a person jumps": "jump"},
             ...                         model_options={"sampleFps": 2})
+
+            Label with a saved Workflow, keeping two of its classes as ``vehicle``:
+
+            >>> job = project.autolabel("batch-id", model="vehicle-detector",
+            ...                         model_type="workflow",
+            ...                         workflow_output="predictions",
+            ...                         class_mapping={"car": "vehicle", "truck": "vehicle"},
+            ...                         confidence=0.4)
         """
         if preserve_existing_annotations is not None:
             replacement = "preserve" if preserve_existing_annotations else "replace"
@@ -1556,6 +1600,16 @@ class Project:
             if existing_annotations is None and preserve_existing_annotations:
                 existing_annotations = "preserve"
         wire_model_type, model_options = _resolve_autolabel_model(model, model_type, model_options)
+        confidence_thresholds, workflow = _resolve_autolabel_workflow(
+            model,
+            model_type,
+            workflow_output=workflow_output,
+            class_mapping=class_mapping,
+            workflow_inputs=workflow_inputs,
+            workflow_image_input=workflow_image_input,
+            confidence=confidence,
+            confidence_thresholds=confidence_thresholds,
+        )
         return rfapi.start_autolabel_job(
             self.__api_key,
             self.__workspace,
@@ -1572,6 +1626,7 @@ class Project:
             existing_annotations=existing_annotations,
             keypoint_confidence_threshold=keypoint_confidence_threshold,
             size_filter=size_filter,
+            **workflow,
         )
 
     def autolabel_job(self, job_id: str) -> Dict:

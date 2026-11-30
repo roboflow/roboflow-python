@@ -105,6 +105,39 @@ class TestAutolabelAdapters(unittest.TestCase):
         )
 
     @patch("roboflow.util.http.requests.post")
+    def test_start_workflow_job_contract(self, mock_post):
+        mock_post.return_value = _response({"jobId": "job-1"})
+
+        rfapi.start_autolabel_job(
+            "key",
+            "ws",
+            "proj",
+            batch_id="batch-1",
+            model_type="workflow",
+            confidence_thresholds={"vehicle": 0.5},
+            workflow_id="vehicle-detector",
+            selected_output_name="predictions",
+            image_input_name="frame",
+            input_values={"confidence": 0.3},
+            class_mapping={"car": "vehicle"},
+        )
+        # The start route requires workspaceName on a Workflow job; it is the route's own workspace.
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "batchId": "batch-1",
+                "modelType": "workflow",
+                "confidenceThresholds": {"vehicle": 0.5},
+                "workflowId": "vehicle-detector",
+                "workspaceName": "ws",
+                "selectedOutputName": "predictions",
+                "imageInputName": "frame",
+                "inputValues": {"confidence": 0.3},
+                "classMapping": {"car": "vehicle"},
+            },
+        )
+
+    @patch("roboflow.util.http.requests.post")
     def test_unknown_existing_annotations_mode_is_rejected_before_the_request(self, mock_post):
         with self.assertRaises(ValueError):
             rfapi.start_autolabel_job(

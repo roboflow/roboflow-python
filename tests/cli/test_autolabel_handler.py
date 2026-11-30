@@ -331,6 +331,77 @@ class TestAutolabelStart(unittest.TestCase):
         self.assertEqual(kwargs["confidence_thresholds"], {"cat": 0.6})
         self.assertIsNone(kwargs["run_nms"])
 
+    @patch("roboflow.util.http.requests.post")
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_workflow_start_sends_the_workflow_job_body(self, _resolve, mock_post):
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {"jobId": "job-1"}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"car": "vehicle", "truck": "vehicle", "person": "pedestrian"}, handle)
+            path = handle.name
+        try:
+            result = runner.invoke(
+                app,
+                ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "vehicle-detector"]
+                + ["--model-type", "workflow", "--workflow-output", "predictions", "--class-mapping", f"@{path}"]
+                + ["--workflow-inputs", '{"confidence": 0.3}', "--workflow-image-input", "frame"]
+                + ["--confidence-thresholds", '{"vehicle": 0.6, "pedestrian": 0.4}', "--min-width", "20"],
+            )
+        finally:
+            os.unlink(path)
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "batchId": "batch-1",
+                "modelType": "workflow",
+                "confidenceThresholds": {"vehicle": 0.6, "pedestrian": 0.4},
+                "sizeFilter": {"minWidth": 20.0},
+                "workflowId": "vehicle-detector",
+                "workspaceName": "ws",
+                "selectedOutputName": "predictions",
+                "imageInputName": "frame",
+                "inputValues": {"confidence": 0.3},
+                "classMapping": {"car": "vehicle", "truck": "vehicle", "person": "pedestrian"},
+            },
+        )
+
+    @patch("roboflow.adapters.rfapi.start_autolabel_job", return_value={"jobId": "job-1"})
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_workflow_confidence_covers_every_mapped_class(self, _resolve, mock_api):
+        result = runner.invoke(
+            app,
+            ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "vehicle-detector"]
+            + ["--model-type", "workflow", "--workflow-output", "predictions"]
+            + ["--class-mapping", '{"car": "vehicle", "person": "pedestrian"}', "--confidence", "0.35"],
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(mock_api.call_args.kwargs["confidence_thresholds"], {"vehicle": 0.35, "pedestrian": 0.35})
+
+    @patch("roboflow.util.http.requests.post")
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_workflow_without_an_output_is_an_error(self, _resolve, mock_post):
+        result = runner.invoke(
+            app,
+            ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "vehicle-detector"]
+            + ["--model-type", "workflow", "--class-mapping", '{"car": "vehicle"}'],
+        )
+        self.assertEqual(result.exit_code, 1, result.output)
+        self.assertIn("workflow_output", result.output)
+        mock_post.assert_not_called()
+
+    @patch("roboflow.util.http.requests.post")
+    @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
+    def test_workflow_flags_on_a_foundation_model_are_an_error(self, _resolve, mock_post):
+        result = runner.invoke(
+            app,
+            ["autolabel", "start", "-p", "ws/proj", "--batch-id", "batch-1", "-m", "gpt-6-2-sol-boxes"]
+            + ["--class-mapping", '{"car": "vehicle"}'],
+        )
+        self.assertEqual(result.exit_code, 1, result.output)
+        self.assertIn("only apply to model_type='workflow'", result.output)
+        mock_post.assert_not_called()
+
     @patch("roboflow.adapters.rfapi.start_autolabel_job")
     @patch(_RESOLVE_PROJECT, return_value=("key", "ws", "proj"))
     def test_unknown_model_type_is_an_error(self, _resolve, mock_api):

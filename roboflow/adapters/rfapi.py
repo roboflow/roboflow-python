@@ -1571,6 +1571,11 @@ def start_autolabel_job(
     existing_annotations=None,
     keypoint_confidence_threshold=None,
     size_filter=None,
+    workflow_id=None,
+    selected_output_name=None,
+    image_input_name=None,
+    input_values=None,
+    class_mapping=None,
 ):
     """Start a hosted auto-label job over a batch.
 
@@ -1578,8 +1583,13 @@ def start_autolabel_job(
     as-is: a catalog id from ``list_autolabel_models`` (for example
     ``gpt-6-2-sol-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
     Roboflow model id in ``model_options["modelId"]``, or ``video-segment``
-    to label a batch of videos in an action-recognition project (see
-    ``Project.autolabel``). ``ontology`` is keyed by prompt:
+    to label a batch of videos in an action-recognition project, or
+    ``workflow`` to run the saved Workflow whose URL slug is ``workflow_id``
+    (see ``Project.autolabel``). A Workflow job sends ``workspaceName`` (this
+    workspace), ``selectedOutputName``, ``classMapping`` (Workflow class to
+    project class) and ``confidenceThresholds`` with a threshold for every
+    class it maps to, and optionally ``imageInputName`` (the worker defaults
+    it to ``image``) and ``inputValues``. ``ontology`` is keyed by prompt:
     ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
     The backend fans
     ``default_confidence`` out across the ontology when
@@ -1608,6 +1618,12 @@ def start_autolabel_job(
         "modelOptions": model_options,
         "keypointConfidenceThreshold": keypoint_confidence_threshold,
         "sizeFilter": size_filter,
+        "workflowId": workflow_id,
+        "workspaceName": workspace_url if workflow_id is not None else None,
+        "selectedOutputName": selected_output_name,
+        "imageInputName": image_input_name,
+        "inputValues": input_values,
+        "classMapping": class_mapping,
     }
     payload.update({key: value for key, value in optional.items() if value is not None})
     payload.update(existing_annotations_flags(existing_annotations))

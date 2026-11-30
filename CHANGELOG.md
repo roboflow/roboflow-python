@@ -17,6 +17,14 @@ All notable changes to this project will be documented in this file.
   that the catalog has keypoint and classification models besides detection
   and segmentation ones
   ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- Auto Label with a saved Workflow:
+  `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
+  and `roboflow autolabel start --model-type workflow --workflow-output
+  predictions --class-mapping '{"car": "vehicle"}'`. `model` is the
+  Workflow's URL, `class_mapping` maps each class it outputs to a project
+  class (classes left out are dropped), and every mapped class starts at
+  `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
+  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs.
 
 ### Changed
 
