@@ -9,6 +9,7 @@ import warnings
 from typing import TYPE_CHECKING, Optional, Union
 
 from dotenv import load_dotenv
+from requests.exceptions import RequestException
 from tqdm import tqdm
 
 from roboflow.adapters import rfapi
@@ -689,15 +690,20 @@ class Version:
 
     def _wait_for_oriented_model(self, training: Training) -> TrainedModel:
         """Wait for the specific run started by train() and return its model."""
-        while training.status in _ACTIVE_TRAINING_STATES:
-            time.sleep(_TRAINING_POLL_INTERVAL)
-            training.refresh()
-
         run = f"Training {training.training_id} on version {self.version}"
-        if training.status not in {"finished", "stopped"}:
-            raise rfapi.RoboflowError(f"{run} ended with status {training.status!r}.")
+        try:
+            while training.status in _ACTIVE_TRAINING_STATES:
+                time.sleep(_TRAINING_POLL_INTERVAL)
+                training.refresh()
+            models = training.models if training.status in {"finished", "stopped"} else None
+        except (rfapi.RoboflowError, RequestException) as error:
+            raise rfapi.RoboflowError(
+                f"{run} could not be read. Inspect the run on this version before retrying.",
+                status_code=getattr(error, "status_code", None),
+            ) from None
 
-        models = training.models
+        if models is None:
+            raise rfapi.RoboflowError(f"{run} ended with status {training.status!r}.")
         if len(models) != 1:
             raise rfapi.RoboflowError(f"{run} returned {len(models)} models. Inspect the run on this version.")
         return models[0]

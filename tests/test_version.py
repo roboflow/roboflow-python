@@ -589,3 +589,26 @@ class TestOrientedObjectDetectionTraining(unittest.TestCase):
             version.train()
 
         self.assertEqual((started.call_count, failed.call_count), (1, 1))
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_reports_the_started_run_when_a_status_read_fails(self, _sleep):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+        )
+        read = responses.add(
+            responses.GET,
+            f"{self.TRAININGS}/get?api_key=test-api-key&trainingId=training-1",
+            status=503,
+            body="Unavailable URL with api_key=test-api-key",
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "training-1 on version 4") as raised:
+            version.train()
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertNotIn("test-api-key", str(raised.exception))
+        self.assertEqual((started.call_count, read.call_count), (1, 1))

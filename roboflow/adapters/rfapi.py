@@ -260,7 +260,7 @@ def get_training(api_key: str, workspace_url: str, project_url: str, version: st
         url += f"&trainingId={quote(str(training_id), safe='')}"
     response = http.get(url)
     if not response.ok:
-        raise RoboflowError(response.text)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
 
 
