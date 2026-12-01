@@ -33,7 +33,14 @@ class TestProjectAutolabel(RoboflowTest):
             model_options=None,
             existing_annotations=None,
             keypoint_confidence_threshold=None,
+            size_filter=None,
         )
+
+    @patch("roboflow.adapters.rfapi.start_autolabel_job", return_value={"jobId": "job-1"})
+    def test_autolabel_forwards_size_filter(self, mock_start):
+        self.project.autolabel("batch-1", "gpt-6-2-sol-boxes", size_filter={"minWidth": 20, "maxHeight": 300})
+
+        self.assertEqual(mock_start.call_args.kwargs["size_filter"], {"minWidth": 20, "maxHeight": 300})
 
     @patch("roboflow.adapters.rfapi.start_autolabel_job", return_value={"jobId": "job-1"})
     def test_autolabel_forwards_existing_annotations(self, mock_start):

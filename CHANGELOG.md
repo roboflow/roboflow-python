@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
+  `roboflow autolabel start --min-width 20 --max-width 400` (also
+  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's `sizeFilter`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- `roboflow autolabel models` shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Changed
+
+- The Auto Label docs cover keypoint-detection projects labeled by the
+  catalog's keypoint models (ex: `gemini-4-argon-keypoints`), which place each
+  class skeleton's keypoints and ignore `keypoint_confidence_threshold`, and
+  use current model ids in their examples: `gpt-6-astra-boxes` still runs but
+  is no longer listed by `Workspace.autolabel_models()`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
 ### Fixed
 
 - `Project.train()` defaults to aspect-preserving resize with black padding for

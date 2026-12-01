@@ -1402,7 +1402,7 @@ class Project:
 
         Args:
             model: Foundation model id from ``Workspace.autolabel_models()``
-                (e.g. ``"gpt-6-astra-boxes"``, ``"sam3-rle"``, ``"gemini-3-8-flash-boxes"``).
+                (e.g. ``"gpt-6-2-sol-boxes"``, ``"sam3-rle"``, ``"gemini-4-argon-keypoints"``).
             image: HTTPS URL, local file path, or base64-encoded image.
             ontology: ``{"text prompt": "class name"}`` -- keyed by prompt, so
                 several prompts can share one class
@@ -1410,13 +1410,14 @@ class Project:
                 names prompts each class with its own name. Defaults to the
                 dataset's own classes.
             confidence_threshold: Detection threshold between 0.0 and 1.0
-                (sam3 only; other models report fixed confidence).
+                (sam3 only; other models ignore it).
 
         Returns:
             Dict: ``{model, predictions, summary, blockErrors?}``. ``summary.byClass``
             carries per-class counts and max confidence, and
             ``summary.classesWithNoDetections`` lists requested classes the model
-            did not find.
+            did not find. A keypoint model's predictions carry each instance's
+            ``keypoints``, named after the vertices of the project's class skeletons.
         """
         return rfapi.preview_autolabel(
             self.__api_key,
@@ -1443,8 +1444,16 @@ class Project:
         preserve_existing_annotations: Optional[bool] = None,
         existing_annotations: Optional[str] = None,
         keypoint_confidence_threshold: Optional[float] = None,
+        size_filter: Optional[Dict[str, float]] = None,
     ) -> Dict:
         """Start a hosted auto-label job over a batch of images, or of videos.
+
+        Keypoint-detection projects are labeled with a trained keypoint model
+        (``model_type="roboflow"``) or with a model from
+        ``Workspace.autolabel_models()`` whose ``projectTypes`` include
+        ``keypoint-detection`` (e.g. ``"gemini-4-argon-keypoints"``), which places
+        the keypoints of each class's skeleton. Classes without a skeleton in the
+        project get no labels, and a job where no class has one is refused.
 
         Action-recognition projects label a batch of videos with
         ``model="video-segment"`` (not listed by ``Workspace.autolabel_models()``).
@@ -1457,9 +1466,10 @@ class Project:
         Args:
             batch_id: Source batch containing the images (or videos) to auto-label.
             model: For ``model_type="foundational"``, a model id from
-                ``Workspace.autolabel_models()`` (e.g. ``"gpt-6-astra-boxes"``,
-                ``"sam3-rle"``, ``"sam3-polygon"``, ``"gemini-3-8-flash-boxes"``),
-                or ``"video-segment"`` on an action-recognition project. For
+                ``Workspace.autolabel_models()`` (e.g. ``"gpt-6-2-sol-boxes"``,
+                ``"gpt-6-1-terra-boxes"``, ``"sam3-rle"``, ``"sam3-polygon"``,
+                ``"gemini-4-argon-keypoints"``), or ``"video-segment"`` on an
+                action-recognition project. For
                 ``model_type="roboflow"``, a Roboflow model id such as
                 ``"project-slug/3"`` or ``"workspace-slug/model-id"``.
             model_type: ``"foundational"`` (hosted foundation model, sent as-is;
@@ -1482,6 +1492,9 @@ class Project:
                 the whole batch.
             confidence: Confidence threshold applied to every class (mirrors
                 the UI slider). Ignored when ``confidence_thresholds`` is set.
+                When both are omitted, a model that lists a
+                ``defaultConfidenceThreshold`` in ``Workspace.autolabel_models()``
+                starts every class at it.
             confidence_thresholds: Per-class threshold override, e.g.
                 ``{"cat": 0.5, "dog": 0.6}``.
             run_nms: Whether to run non-max suppression (server default: True).
@@ -1508,16 +1521,31 @@ class Project:
                 1, a predicted keypoint needs to be saved as visible; points
                 below it are saved as not visible. The server default is 0.6.
                 ``confidence`` / ``confidence_thresholds`` still decide which
-                instances are kept.
+                instances are kept. The keypoint models from
+                ``Workspace.autolabel_models()`` ignore it: they save a keypoint
+                they see as visible, one they mark hidden as occluded, and one
+                they cannot place as not visible.
+            size_filter: Drop detections whose box is outside these sizes, in
+                image pixels: any of ``minWidth``, ``maxWidth``, ``minHeight``
+                and ``maxHeight``, each inclusive, e.g.
+                ``{"minWidth": 20, "maxWidth": 400}``. A polygon, mask or
+                keypoint instance is measured by the box around it.
+                Classification projects ignore it, and the server refuses a
+                minimum above its maximum (``INVALID_SIZE_FILTER``).
 
         Returns:
             Dict: ``{jobId, annotationJobId, message}``. Poll progress with
             ``autolabel_job(jobId)``.
 
         Example:
-            >>> job = project.autolabel("batch-id", model="gpt-6-astra-boxes",
-            ...                         ontology={"a cat": "cat", "a dog": "dog"})
+            >>> job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes",
+            ...                         ontology={"a cat": "cat", "a dog": "dog"},
+            ...                         size_filter={"minWidth": 20, "minHeight": 20})
             >>> project.autolabel_job(job["jobId"])["status"]
+
+            Place the class skeletons on a keypoint-detection project:
+
+            >>> job = project.autolabel("batch-id", model="gemini-4-argon-keypoints")
 
             Label a batch of videos in an action-recognition project:
 
@@ -1551,6 +1579,7 @@ class Project:
             model_options=model_options,
             existing_annotations=existing_annotations,
             keypoint_confidence_threshold=keypoint_confidence_threshold,
+            size_filter=size_filter,
         )
 
     def autolabel_job(self, job_id: str) -> Dict:
