@@ -240,10 +240,8 @@ class Version:
     def create_training(self, speed=None, model_type=None, checkpoint=None, epochs=None, train_recipe=None) -> Training:
         """Create a v2 training run and return a Training object.
 
-        Unlike :meth:`train`, this does not block until completion or return a
-        legacy task-specific model. It exposes the MMPV-aware training id so
-        callers can refresh the run, enumerate produced models, and select the
-        model they want.
+        This returns after the API accepts the run, so callers can refresh its status
+        or look up its models using the training ID.
 
         To customize hyperparameters or online augmentation, fetch the recipe
         template via :meth:`describe_train_recipe`, edit it, and pass it as
@@ -270,7 +268,9 @@ class Version:
         Raises:
             ValueError: If an Action Recognition project has no ``model_type``,
                 or if ``train_recipe`` is given without ``model_type``.
-            RoboflowError: If the Roboflow API returns an error.
+            RoboflowError: If the API rejects the request, an oriented object
+                detection version has no images, or its run cannot be confirmed.
+            TimeoutError: If the oriented object detection export is still preparing.
 
         Example:
             Start Action Recognition training without blocking::
@@ -315,9 +315,9 @@ class Version:
             # silently ignored. An epochs set in the recipe wins.
             train_recipe = fold_epochs_into_recipe(train_recipe, epochs)
 
-        self.__wait_if_generating()
-
         oriented = self.type == TYPE_ORIENTED_OBJECT_DETECTION
+        self.__wait_if_generating(reject_empty=oriented)
+
         if model_type and not oriented:
             train_model_format = get_model_format(model_type)
             if train_model_format not in self.exports:
@@ -348,6 +348,13 @@ class Version:
                         "Retry training on this version to use the same export."
                     ) from error
                 time.sleep(min(_TRAINING_POLL_INTERVAL, remaining))
+            except RequestException:
+                if not oriented:
+                    raise
+                raise rfapi.RoboflowError(
+                    f"Could not confirm whether training started on version {self.version}. "
+                    "Inspect its training runs before retrying."
+                ) from None
             else:
                 break
 
@@ -356,7 +363,7 @@ class Version:
             raise rfapi.RoboflowError(f"The API did not return a training ID for version {self.version}.")
         return training
 
-    def __check_if_generating(self):
+    def __check_if_generating(self, *, reject_empty=False):
         # check Roboflow API to see if this version is still generating
         versiondict = rfapi.get_version(
             api_key=self.__api_key,
@@ -366,21 +373,23 @@ class Version:
             nocache=True,
         )
         version_obj = versiondict.get("version", {})
+        if reject_empty and version_obj.get("generating") is False and version_obj.get("images") == 0:
+            raise rfapi.RoboflowError(f"Dataset version {self.version} finished generating without any images.")
         progress = 0.0 if version_obj.get("progress") is None else float(version_obj.get("progress"))
         generating = bool(version_obj.get("generating") or version_obj.get("images", 0) == 0)
         return generating, progress
 
-    def __wait_if_generating(self, recurse=False):
+    def __wait_if_generating(self, recurse=False, *, reject_empty=False):
         # checks if a given version is still in the progress of generating
 
-        still_generating, progress = self.__check_if_generating()
+        still_generating, progress = self.__check_if_generating(reject_empty=reject_empty)
 
         if still_generating:
             progress_message = "Generating version still in progress. Progress: " + str(round(progress * 100, 2)) + "%"
             sys.stdout.write("\r" + progress_message)
             sys.stdout.flush()
             time.sleep(5)
-            return self.__wait_if_generating(recurse=True)
+            return self.__wait_if_generating(recurse=True, reject_empty=reject_empty)
 
         else:
             if recurse:
@@ -520,6 +529,8 @@ class Version:
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
+            ValueError: If notebook plotting is requested for oriented object detection.
+            TimeoutError: If the oriented object detection export is still preparing.
         """  # noqa: E501 // docs
 
         if self.type == TYPE_ORIENTED_OBJECT_DETECTION:

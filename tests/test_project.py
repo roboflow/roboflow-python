@@ -1,5 +1,6 @@
 import json
 import os
+import traceback
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -218,10 +219,23 @@ class TestProject(RoboflowTest):
             match=[json_params_matcher({"ensureExport": True})],
         )
 
-        with self.assertRaisesRegex(RoboflowError, "already has a training"):
+        with self.assertRaisesRegex(RoboflowError, "Dataset version 2 was created.*already has a training"):
             self.project.train()
 
         self.assertEqual((generation.call_count, conflict.call_count), (1, 1))
+
+    def test_train_obb_reports_an_unconfirmed_submission_without_retrying(self):
+        generation, trainings_url = self._mock_obb_generation()
+        start_url = f"{trainings_url}?api_key={ROBOFLOW_API_KEY}"
+        submission = responses.add(responses.POST, start_url, body=requests.ReadTimeout(f"Timed out: {start_url}"))
+
+        with self.assertRaisesRegex(
+            RoboflowError, "Dataset version 2 was created.*Could not confirm whether training started"
+        ) as raised:
+            self.project.train()
+
+        self.assertNotIn(ROBOFLOW_API_KEY, "".join(traceback.format_exception(raised.exception)))
+        self.assertEqual((generation.call_count, submission.call_count), (1, 1))
 
     def test_train_preserves_explicit_obb_version_settings(self):
         self.project.type = "oriented-object-detection"

@@ -570,6 +570,34 @@ class TestOrientedObjectDetectionTraining(unittest.TestCase):
         self.assertEqual(started.call_count, 1)
 
     @responses.activate
+    @patch("roboflow.core.version.time.sleep", side_effect=AssertionError("The version has finished generating"))
+    def test_create_training_rejects_a_completed_empty_version(self, _sleep):
+        version = self._version()
+        responses.replace(responses.GET, self.BASE, json={"version": {"generating": False, "images": 0}})
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "version 4 finished generating without any images"):
+            version.create_training()
+
+        self.assertEqual([call.request.method for call in responses.calls], ["GET"])
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep", side_effect=AssertionError("The response disallows retries"))
+    def test_create_training_respects_non_retryable_export_conflict(self, _sleep):
+        version = self._version()
+        conflict = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            status=409,
+            json={"code": "TRAINING_EXPORT_PENDING", "retryable": False, "error": "Export unavailable"},
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "Export unavailable") as raised:
+            version.create_training()
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(conflict.call_count, 1)
+
+    @responses.activate
     @patch("roboflow.core.version.time.sleep")
     def test_train_surfaces_a_terminal_failure_for_the_started_run(self, _sleep):
         version = self._version()
@@ -585,7 +613,7 @@ class TestOrientedObjectDetectionTraining(unittest.TestCase):
             json={"trainingId": "training-1", "status": "failed", "models": []},
         )
 
-        with self.assertRaisesRegex(rfapi.RoboflowError, "training-1"):
+        with self.assertRaisesRegex(rfapi.RoboflowError, "Training training-1 on version 4 ended with status 'failed'"):
             version.train()
 
         self.assertEqual((started.call_count, failed.call_count), (1, 1))
