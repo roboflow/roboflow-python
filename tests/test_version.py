@@ -575,7 +575,7 @@ class TestOrientedObjectDetectionTraining(unittest.TestCase):
         version = self._version()
         responses.replace(responses.GET, self.BASE, json={"version": {"generating": False, "images": 0}})
 
-        with self.assertRaisesRegex(rfapi.RoboflowError, "version 4 finished generating without any images"):
+        with self.assertRaisesRegex(rfapi.RoboflowError, "version 4 has no generated images"):
             version.create_training()
 
         self.assertEqual([call.request.method for call in responses.calls], ["GET"])

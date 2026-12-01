@@ -284,6 +284,9 @@ class Project:
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
+            RoboflowError: If oriented object detection training cannot be started or completed.
+            ValueError: If notebook plotting is requested for oriented object detection.
+            TimeoutError: If the oriented object detection export is still preparing.
 
         Example:
             >>> import roboflow

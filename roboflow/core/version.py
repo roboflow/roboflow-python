@@ -374,7 +374,7 @@ class Version:
         )
         version_obj = versiondict.get("version", {})
         if reject_empty and version_obj.get("generating") is False and version_obj.get("images") == 0:
-            raise rfapi.RoboflowError(f"Dataset version {self.version} finished generating without any images.")
+            raise rfapi.RoboflowError(f"Dataset version {self.version} has no generated images.")
         progress = 0.0 if version_obj.get("progress") is None else float(version_obj.get("progress"))
         generating = bool(version_obj.get("generating") or version_obj.get("images", 0) == 0)
         return generating, progress
@@ -529,6 +529,7 @@ class Version:
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
+            RoboflowError: If oriented object detection training cannot be started or completed.
             ValueError: If notebook plotting is requested for oriented object detection.
             TimeoutError: If the oriented object detection export is still preparing.
         """  # noqa: E501 // docs
