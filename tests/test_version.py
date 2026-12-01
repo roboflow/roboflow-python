@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 import responses
+from responses.matchers import json_params_matcher
 
 from roboflow.adapters import rfapi
 from roboflow.config import (
@@ -537,3 +538,54 @@ class TestCreateActionRecognitionTraining(unittest.TestCase):
         self.assertEqual(body["modelType"], "cosmos3-edge")
         self.assertEqual(body["trainRecipe"], recipe)
         self.assertEqual(training.status, "queued")
+
+
+class TestOrientedObjectDetectionTraining(unittest.TestCase):
+    BASE = f"{API_URL}/test-workspace/test-project/4"
+    TRAININGS = f"{BASE}/v2/trainings"
+
+    def _version(self):
+        mock_generating_url_response(self.BASE)
+        return get_version(
+            project_name="test-project",
+            workspace_name="test-workspace",
+            version_number="4",
+            type="oriented-object-detection",
+        )
+
+    @responses.activate
+    def test_create_training_asks_server_to_prepare_explicit_model_export(self):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher({"ensureExport": True, "modelType": "rfdetr-obb-example", "epochs": 5})],
+        )
+
+        training = version.create_training(model_type="rfdetr-obb-example", epochs=5)
+
+        self.assertIsInstance(training, Training)
+        self.assertEqual((training.training_id, training.status), ("training-1", "queued"))
+        self.assertEqual(started.call_count, 1)
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_surfaces_a_terminal_failure_for_the_started_run(self, _sleep):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher({"ensureExport": True})],
+        )
+        failed = responses.add(
+            responses.GET,
+            f"{self.TRAININGS}/get?api_key=test-api-key&trainingId=training-1",
+            json={"trainingId": "training-1", "status": "failed", "models": []},
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "training-1"):
+            version.train()
+
+        self.assertEqual((started.call_count, failed.call_count), (1, 1))

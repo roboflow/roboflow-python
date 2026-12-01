@@ -31,6 +31,10 @@ class RoboflowError(Exception):
         self.status_code = status_code
 
 
+class TrainingExportPendingError(RoboflowError):
+    """The API is preparing an export and has not started a training run."""
+
+
 class ImageUploadError(RoboflowError):
     def __init__(self, message, status_code=None):
         self.message = message
@@ -296,6 +300,7 @@ def create_training_v2(
     model_type: Optional[str] = None,
     epochs: Optional[int] = None,
     train_recipe: Optional[Dict] = None,
+    ensure_export: bool = False,
 ):
     """Create a training on a version (DNA ``trainings.create``).
 
@@ -306,7 +311,9 @@ def create_training_v2(
     ``train_recipe`` submits a full recipe (camelCase ``trainRecipe`` body
     key) — typically the ``template`` from ``get_train_recipe`` with edited
     hyperparameters/online augmentation; the server dense-fills omitted
-    defaults. Only non-None arguments are sent.
+    defaults. Only non-None arguments are sent. With ``ensure_export``, the
+    server prepares the required dataset export when it is missing. It returns
+    a retryable conflict while the export is in progress.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings?api_key={api_key}"
     data: Dict[str, Union[str, int, Dict]] = {}
@@ -320,9 +327,22 @@ def create_training_v2(
         data["epochs"] = epochs
     if train_recipe is not None:
         data["trainRecipe"] = train_recipe
-    response = http.post(url, json=data)
+    if ensure_export:
+        data["ensureExport"] = True
+    response = http.post(url, json=data, **({"timeout": 60} if ensure_export else {}))
     if not response.ok:
-        raise RoboflowError(response.text)
+        if ensure_export and response.status_code == 409:
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if (
+                isinstance(error, dict)
+                and error.get("code") == "TRAINING_EXPORT_PENDING"
+                and error.get("retryable") is True
+            ):
+                raise TrainingExportPendingError(response.text, status_code=response.status_code)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json() if response.content else {"status": "training_started"}
 
 

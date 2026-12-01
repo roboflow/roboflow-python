@@ -10,6 +10,7 @@ from responses.matchers import json_params_matcher
 from roboflow import API_URL
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError, RoboflowError
 from roboflow.config import DEFAULT_BATCH_NAME
+from roboflow.core.training import TrainedModel
 from tests import PROJECT_NAME, ROBOFLOW_API_KEY, WORKSPACE_NAME, RoboflowTest, ordered
 
 
@@ -81,7 +82,6 @@ class TestProject(RoboflowTest):
 
     def test_train_generates_type_appropriate_default_preprocessing(self):
         project_types = [
-            ("oriented-object-detection", "Fit (black edges) in"),
             ("object-detection", "Stretch to"),
             ("classification", "Stretch to"),
             ("instance-segmentation", "Stretch to"),
@@ -114,6 +114,114 @@ class TestProject(RoboflowTest):
                     self.assertTrue(self.project.train())
 
                 self.assertEqual(generation_response.call_count, 1)
+
+    def _mock_obb_generation(self):
+        self.project.type = "oriented-object-detection"
+        project_url = f"{API_URL}/{WORKSPACE_NAME}/{PROJECT_NAME}"
+        version_url = f"{project_url}/2"
+        responses.replace(
+            responses.GET,
+            f"{project_url}?api_key={ROBOFLOW_API_KEY}",
+            json={
+                "versions": [
+                    {
+                        "id": f"{WORKSPACE_NAME}/{PROJECT_NAME}/2",
+                        "created": 0,
+                        "images": 10,
+                        "splits": {"train": 8, "valid": 2, "test": 0},
+                        "preprocessing": {},
+                        "augmentation": {},
+                    },
+                ],
+            },
+        )
+        generation = responses.add(
+            responses.POST,
+            f"{project_url}/generate?api_key={ROBOFLOW_API_KEY}",
+            json={"version": 2, "message": "Generated"},
+            match=[
+                json_params_matcher(
+                    {
+                        "preprocessing": {
+                            "auto-orient": True,
+                            "resize": {"width": 640, "height": 640, "format": "Fit (black edges) in"},
+                        },
+                        "augmentation": {},
+                    }
+                )
+            ],
+        )
+        responses.add(
+            responses.GET,
+            f"{version_url}?api_key={ROBOFLOW_API_KEY}&nocache=true",
+            json={"version": {"generating": False, "images": 10}},
+        )
+        return generation, f"{version_url}/v2/trainings"
+
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_obb_returns_model_from_the_started_run(self, _sleep):
+        generation, trainings_url = self._mock_obb_generation()
+        start_url = f"{trainings_url}?api_key={ROBOFLOW_API_KEY}"
+        start_body = {"ensureExport": True, "speed": "fast", "checkpoint": "example-checkpoint"}
+        pending = responses.add(
+            responses.POST,
+            start_url,
+            status=409,
+            json={
+                "error": "Preparing the training export.",
+                "code": "TRAINING_EXPORT_PENDING",
+                "retryable": True,
+                "details": {"format": "coco-obb", "progress": 0.25},
+            },
+            match=[json_params_matcher(start_body)],
+        )
+        started = responses.add(
+            responses.POST,
+            start_url,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher(start_body)],
+        )
+        status_url = f"{trainings_url}/get?api_key={ROBOFLOW_API_KEY}&trainingId=training-1"
+        running = responses.add(
+            responses.GET,
+            status_url,
+            json={"trainingId": "training-1", "status": "running", "models": []},
+        )
+        model_id = f"{WORKSPACE_NAME}/example-oriented-model"
+        responses.add(
+            responses.GET,
+            status_url,
+            json={
+                "trainingId": "training-1",
+                "status": "finished",
+                "models": [{"modelId": model_id, "modelType": "rfdetr-obb-example", "metrics": {"mAP": 0.75}}],
+            },
+        )
+
+        model = self.project.train(speed="fast", checkpoint="example-checkpoint")
+
+        self.assertIsInstance(model, TrainedModel)
+        self.assertEqual(model.model_id, model_id)
+        self.assertEqual(model.metrics, {"mAP": 0.75})
+        self.assertEqual(
+            (generation.call_count, pending.call_count, started.call_count, running.call_count), (1, 1, 1, 1)
+        )
+
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_obb_does_not_retry_a_different_conflict(self, _sleep):
+        generation, trainings_url = self._mock_obb_generation()
+        conflict = responses.add(
+            responses.POST,
+            f"{trainings_url}?api_key={ROBOFLOW_API_KEY}",
+            status=409,
+            json={"error": {"code": "LEGACY_VERSION_SINGLE_MODEL", "message": "This version already has a training."}},
+            match=[json_params_matcher({"ensureExport": True})],
+        )
+
+        with self.assertRaisesRegex(RoboflowError, "already has a training"):
+            self.project.train()
+
+        self.assertEqual((generation.call_count, conflict.call_count), (1, 1))
 
     def test_train_preserves_explicit_obb_version_settings(self):
         self.project.type = "oriented-object-detection"

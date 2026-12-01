@@ -29,9 +29,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- `Project.train()` defaults to aspect-preserving resize with black padding for
-  oriented object detection projects. Other project defaults and caller-supplied
-  version settings remain unchanged
+- `Project.train()` uses aspect-preserving resize with black padding by default
+  for oriented object detection. The training API prepares the export and the
+  SDK waits for the model from that run. To start from an existing version,
+  `Version.create_training()` returns a `Training` object to track progress
   ([#590](https://github.com/roboflow/roboflow-python/pull/590)).
 
 ## 1.7.4

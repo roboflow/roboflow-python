@@ -22,6 +22,7 @@ from roboflow.config import (
     TYPE_INSTANCE_SEGMENTATION,
     TYPE_KEYPOINT_DETECTION,
     TYPE_OBJECT_DETECTION,
+    TYPE_ORIENTED_OBJECT_DETECTION,
     TYPE_SEMANTIC_SEGMENTATION,
     TYPE_TEXT_IMAGE_PAIRS,
     UNIVERSE_URL,
@@ -43,10 +44,14 @@ from roboflow.util.versions import get_model_format, get_wrong_dependencies_vers
 if TYPE_CHECKING:
     import numpy as np
 
-    from roboflow.core.training import Training
+    from roboflow.core.training import TrainedModel, Training
     from roboflow.models.inference import InferenceModel
 
 load_dotenv()
+
+_TRAINING_POLL_INTERVAL = 5
+_TRAINING_EXPORT_TIMEOUT = 1800
+_ACTIVE_TRAINING_STATES = {"initializing", "queued", "generating", "training", "running", "mining"}
 
 
 class Version:
@@ -243,6 +248,8 @@ class Version:
         template via :meth:`describe_train_recipe`, edit it, and pass it as
         ``train_recipe``; the server dense-fills any defaults the recipe
         omits. A recipe is optional for Action Recognition projects too.
+        For oriented object detection, the server prepares the dataset export
+        before starting the run.
 
         Args:
             speed: Training speed preset (e.g. ``"fast"``).
@@ -309,24 +316,44 @@ class Version:
 
         self.__wait_if_generating()
 
-        if model_type:
+        oriented = self.type == TYPE_ORIENTED_OBJECT_DETECTION
+        if model_type and not oriented:
             train_model_format = get_model_format(model_type)
             if train_model_format not in self.exports:
                 self.export(train_model_format)
 
         workspace, project, *_ = self.id.rsplit("/")
-        raw = rfapi.create_training_v2(
-            api_key=self.__api_key,
-            workspace_url=workspace,
-            project_url=project,
-            version=self.version,
-            speed=speed if speed else None,
-            checkpoint=checkpoint if checkpoint else None,
-            model_type=model_type if model_type else None,
-            epochs=epochs,
-            train_recipe=train_recipe,
-        )
-        return Training(self.__api_key, workspace, project, self.version, raw)
+        request_options = {"ensure_export": True} if oriented else {}
+        deadline = time.monotonic() + _TRAINING_EXPORT_TIMEOUT
+        while True:
+            try:
+                raw = rfapi.create_training_v2(
+                    api_key=self.__api_key,
+                    workspace_url=workspace,
+                    project_url=project,
+                    version=self.version,
+                    speed=speed if speed else None,
+                    checkpoint=checkpoint if checkpoint else None,
+                    model_type=model_type if model_type else None,
+                    epochs=epochs,
+                    train_recipe=train_recipe,
+                    **request_options,
+                )
+            except rfapi.TrainingExportPendingError as error:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"The export for version {self.version} is still preparing. "
+                        "Retry training on this version to use the same export."
+                    ) from error
+                time.sleep(min(_TRAINING_POLL_INTERVAL, remaining))
+            else:
+                break
+
+        training = Training(self.__api_key, workspace, project, self.version, raw)
+        if oriented and (not isinstance(training.training_id, str) or not training.training_id.strip()):
+            raise rfapi.RoboflowError(f"The API did not return a training ID for version {self.version}.")
+        return training
 
     def __check_if_generating(self):
         # check Roboflow API to see if this version is still generating
@@ -475,24 +502,30 @@ class Version:
 
     def train(
         self, speed=None, model_type=None, checkpoint=None, plot_in_notebook=False, epochs=None
-    ) -> InferenceModel:
+    ) -> InferenceModel | TrainedModel:
         """
-        Ask the Roboflow API to train a previously exported version's dataset.
+        Train a dataset version and wait for the trained model.
 
         Args:
             speed: Whether to train quickly or accurately. Note: accurate training is a paid feature. Default speed is `fast`.
             model_type: The type of model to train. Default depends on kind of project. It takes precedence over speed. You can check the list of model ids by sending an invalid parameter in this argument.
             checkpoint: A string representing the checkpoint to use while training
             epochs: Number of epochs to train the model
-            plot_in_notebook: Whether to plot the training results. Default is `False`.
+            plot_in_notebook: Whether to plot the training results. Defaults to `False` and is unavailable for oriented object detection.
 
         Returns:
-            An instance of the trained model class
+            The trained model. Oriented object detection returns a TrainedModel.
 
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
         """  # noqa: E501 // docs
+
+        if self.type == TYPE_ORIENTED_OBJECT_DETECTION:
+            if plot_in_notebook:
+                raise ValueError("Notebook plotting is unavailable for oriented object detection training.")
+            training = self.create_training(speed=speed, model_type=model_type, checkpoint=checkpoint, epochs=epochs)
+            return self._wait_for_oriented_model(training)
 
         self.__wait_if_generating()
 
@@ -653,6 +686,21 @@ class Version:
         # return the model object
         assert self._model
         return self._model
+
+    def _wait_for_oriented_model(self, training: Training) -> TrainedModel:
+        """Wait for the specific run started by train() and return its model."""
+        while training.status in _ACTIVE_TRAINING_STATES:
+            time.sleep(_TRAINING_POLL_INTERVAL)
+            training.refresh()
+
+        run = f"Training {training.training_id} on version {self.version}"
+        if training.status not in {"finished", "stopped"}:
+            raise rfapi.RoboflowError(f"{run} ended with status {training.status!r}.")
+
+        models = training.models
+        if len(models) != 1:
+            raise rfapi.RoboflowError(f"{run} returned {len(models)} models. Inspect the run on this version.")
+        return models[0]
 
     # @warn_for_wrong_dependencies_versions([("ultralytics", "==", "8.0.196")])
     def deploy(self, model_type: str, model_path: str, filename: str = "weights/best.pt") -> None:
