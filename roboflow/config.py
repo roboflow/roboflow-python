@@ -284,6 +284,7 @@ DEMO_KEYS = ["coco-128-sample", "chess-sample-only-api-key"]
 
 TYPE_CLASSICATION = "classification"
 TYPE_OBJECT_DETECTION = "object-detection"
+TYPE_ORIENTED_OBJECT_DETECTION = "oriented-object-detection"
 TYPE_INSTANCE_SEGMENTATION = "instance-segmentation"
 TYPE_SEMANTIC_SEGMENTATION = "semantic-segmentation"
 TYPE_KEYPOINT_DETECTION = "keypoint-detection"

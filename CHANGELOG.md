@@ -27,6 +27,14 @@ All notable changes to this project will be documented in this file.
   is no longer listed by `Workspace.autolabel_models()`
   ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 
+### Fixed
+
+- `Project.train()` uses aspect-preserving resize with black padding by default
+  for oriented object detection. `Version.train()` uses server-side export
+  preparation for oriented object detection and returns the run's `TrainedModel`.
+  Use `Version.create_training()` to start a run and track it separately
+  ([#590](https://github.com/roboflow/roboflow-python/pull/590)).
+
 ## 1.7.4
 
 ### Added
