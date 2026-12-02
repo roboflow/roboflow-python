@@ -2,10 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 1.7.5
 
 ### Added
 
+- Upload fine-tuned OWLv2 weights with `Workspace.deploy_model(model_type="owlv2", ...)`.
+  Supply text prompts when you run the model. [Upload guide](docs/owlv2-upload.md) · [#569](https://github.com/roboflow/roboflow-python/pull/569)
 - `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
   `roboflow autolabel start --min-width 20 --max-width 400` (also
   `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
