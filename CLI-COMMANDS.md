@@ -268,6 +268,10 @@ roboflow annotation batch create -p my-project --source-batch-id <batch-id> \
   --image-id <image-id> --name "Review batch"
 roboflow annotation batch merge -p my-project --source-batch-id <source-id> \
   --target-batch-id <target-id> --yes
+# Regroup existing images into a batch, created by name if missing (max 1000 per call)
+roboflow annotation batch move -p my-project --batch-name serial-0042 --tag serial-0042
+roboflow annotation batch move -p my-project --batch-id <batch-id> \
+  --image-id <image-id> --image-id <image-id>
 
 roboflow annotation job admin-list -p my-project --limit 50
 roboflow annotation job admin-get <job-id> -p my-project
@@ -316,19 +320,25 @@ project.accept_annotation_job_images(
 roboflow autolabel models
 roboflow autolabel preview -p my-project -m sam3-rle --image https://example.com/sample.jpg \
   --class cat --class dog
-roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-astra-boxes \
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-2-sol-boxes \
   --ontology '{"a cat": "cat", "a dog": "dog"}' --confidence 0.5 --reviewer b@co.com
 roboflow autolabel start -p my-project --batch-id <batch-id> -m my-project/3 --model-type roboflow
 roboflow autolabel start -p my-project --batch-id <batch-id> -m sam3-rle --existing-annotations merge
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-2-sol-boxes \
+  --min-width 20 --min-height 20 --max-width 400
+roboflow autolabel start -p my-keypoints --batch-id <batch-id> -m gemini-4-argon-keypoints
 roboflow autolabel start -p my-keypoints --batch-id <batch-id> -m my-keypoints/2 --model-type roboflow \
   --keypoint-confidence 0.7
+roboflow autolabel start -p my-actions --batch-id <video-batch-id> -m video-segment \
+  --ontology '{"a person jumps": "jump"}' --model-options '{"sampleFps": 2}'
 roboflow autolabel job <job-id>
 roboflow autolabel job <job-id> -p other-workspace/my-project
 ```
 
-`models` lists the catalog for the workspace (id, availability, credits per
-image, default). `preview` runs one image through a model for free so you can
-compare candidates before spending credits. `start` creates the job and prints
+`models` lists the catalog for the workspace (id, the project types each
+model labels, availability, credits per image, default). `preview` runs one
+image through a model for free so you can compare candidates before spending
+credits. `start` creates the job and prints
 `jobId` and `annotationJobId`; poll it with `job`. Pass the ontology either as
 repeated `--class` flags or as `--ontology` JSON. The ontology is keyed by
 **prompt**, not by class: `'{"kitten": "cat", "tabby": "cat"}'` labels whatever
@@ -340,9 +350,25 @@ what the job does with annotations already on the batch images: `replace` (the
 default) removes them, `preserve` keeps them and adds every prediction next to
 them, and `merge` keeps them and skips a prediction that overlaps an existing
 annotation of the same class (IoU of at least 0.5), so objects that are already
-labeled aren't duplicated. Keypoint-detection projects are labeled with a trained
-keypoint model; `--keypoint-confidence` sets the lowest confidence a keypoint
-needs to be saved as visible (server default 0.6). `job` looks the id up in
+labeled aren't duplicated. `--min-width`, `--max-width`, `--min-height` and
+`--max-height` drop labels whose box is outside those sizes, in image pixels (a
+label exactly at a limit is kept; classification projects ignore them).
+Keypoint-detection projects are labeled with a trained keypoint model or with a
+model whose project types in `models` include `keypoint-detection` (ex:
+`gemini-4-argon-keypoints`), which places the keypoints of each class skeleton;
+classes without a skeleton get no labels. With a trained keypoint model,
+`--keypoint-confidence` sets the lowest confidence a keypoint needs to be saved
+as visible (server default 0.6). Action-recognition projects
+label a batch of up to 50 videos with `-m video-segment` (it is not in
+`models`): the ontology maps one action description to each class, and the
+class must already exist in the project. `--model-options '{"sampleFps": n}'`
+sets the frames per second the model sees (0.5 to 12, default 8). The job
+replaces each video's segments, but leaves a video with frame annotations
+unchanged (`preserved: true` in `job`).
+Video jobs do not take the image options (`--num-images`, `--confidence`,
+`--no-nms`, `--existing-annotations preserve|merge`, ...); the server refuses
+them. `job` shows video progress in `framesSampled` / `framesPlanned` and per
+video in `videos`. `job` looks the id up in
 your default workspace, so when the job was started with a `workspace/project`
 shorthand pass the same `-p` to `job`.
 
@@ -351,7 +377,8 @@ The same operations are available in Python:
 ```python
 models = workspace.autolabel_models()["models"]
 preview = project.autolabel_preview("sam3-rle", "sample.jpg", ontology={"cat": "cat"})
-job = project.autolabel("batch-id", model="gpt-6-astra-boxes", ontology={"a cat": "cat"})
+job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat": "cat"},
+                        size_filter={"minWidth": 20, "minHeight": 20})
 project.autolabel_job(job["jobId"])["status"]
 ```
 

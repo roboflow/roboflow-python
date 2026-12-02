@@ -39,7 +39,7 @@ def preview(
         Optional[float], typer.Option("--confidence", help="Detection threshold from 0.0 to 1.0 (sam3 only)")
     ] = None,
 ) -> None:
-    """Preview one image with a foundation model. Free: no job is created."""
+    """Preview one image with a foundation model. Free: no job is created. Not available for video-segment."""
     args = ctx_to_args(ctx, project=project)
     resolved_ontology = _parse_ontology(args, ontology, classes)
     resolved_image = _parse_image(args, image)
@@ -62,13 +62,16 @@ def preview(
 def start(
     ctx: typer.Context,
     project: Annotated[str, typer.Option("-p", "--project", help="Project ID")],
-    batch_id: Annotated[str, typer.Option("--batch-id", help="Source batch ID containing the images to label")],
+    batch_id: Annotated[
+        str, typer.Option("--batch-id", help="Source batch ID containing the images (or videos) to label")
+    ],
     model: Annotated[
         str,
         typer.Option(
             "-m",
             "--model",
-            help="Foundation model ID from 'autolabel models', or a Roboflow model ID with --model-type roboflow",
+            help="Foundation model ID from 'autolabel models', a Roboflow model ID with --model-type roboflow, "
+            "or 'video-segment' for a batch of videos in an action-recognition project",
         ),
     ],
     model_type: Annotated[
@@ -104,7 +107,9 @@ def start(
     model_options: Annotated[
         Optional[str],
         typer.Option(
-            "--model-options", help='JSON model options, e.g. \'{"outputFormat": "polygon"}\', or @options.json'
+            "--model-options",
+            help='JSON model options, e.g. \'{"outputFormat": "polygon"}\', or @options.json. '
+            "For video-segment, only '{\"sampleFps\": 2}' (0.5 to 12 frames per second, default 8)",
         ),
     ] = None,
     existing_annotations: Annotated[
@@ -113,7 +118,8 @@ def start(
             "--existing-annotations",
             help="What to do with annotations already on the batch images: 'replace' (default) removes "
             "them, 'preserve' keeps them and adds every prediction, 'merge' keeps them and skips "
-            "predictions that overlap an existing annotation of the same class",
+            "predictions that overlap an existing annotation of the same class. video-segment accepts only "
+            "'replace'",
         ),
     ] = None,
     preserve_existing: Annotated[
@@ -124,16 +130,31 @@ def start(
         Optional[float],
         typer.Option(
             "--keypoint-confidence",
-            help="Keypoint projects: lowest confidence (0-1) a predicted keypoint needs to be saved as visible "
-            "(server default: 0.6)",
+            help="Keypoint projects labeled with a trained keypoint model (--model-type roboflow): lowest "
+            "confidence (0-1) a predicted keypoint needs to be saved as visible (server default: 0.6). "
+            "The keypoint models from 'autolabel models' ignore it",
         ),
     ] = None,
+    min_width: Annotated[
+        Optional[float], typer.Option("--min-width", help="Drop labels whose box is narrower, in image pixels")
+    ] = None,
+    max_width: Annotated[
+        Optional[float], typer.Option("--max-width", help="Drop labels whose box is wider, in image pixels")
+    ] = None,
+    min_height: Annotated[
+        Optional[float], typer.Option("--min-height", help="Drop labels whose box is shorter, in image pixels")
+    ] = None,
+    max_height: Annotated[
+        Optional[float], typer.Option("--max-height", help="Drop labels whose box is taller, in image pixels")
+    ] = None,
 ) -> None:
-    """Start a hosted auto-label job over a batch of images."""
+    """Start a hosted auto-label job over a batch of images, or of videos with -m video-segment."""
     args = ctx_to_args(ctx, project=project)
     resolved_ontology = _parse_ontology(args, ontology, classes)
     resolved_thresholds = _parse_json_option(args, "--confidence-thresholds", confidence_thresholds)
     resolved_options = _parse_json_option(args, "--model-options", model_options)
+    bounds = {"minWidth": min_width, "maxWidth": max_width, "minHeight": min_height, "maxHeight": max_height}
+    size_filter = {key: value for key, value in bounds.items() if value is not None} or None
     from roboflow.util.autolabel_utils import resolve_model
 
     def start_job(key: str, workspace: str, proj: str) -> Any:
@@ -157,6 +178,7 @@ def start(
                 else ("preserve" if preserve_existing else None)
             ),
             keypoint_confidence_threshold=keypoint_confidence,
+            size_filter=size_filter,
         )
 
     _project_command(args, start_job)
@@ -274,6 +296,16 @@ def _project_command(args: Any, operation: Callable[[str, str, str], Any]) -> No
     _run(args, lambda: operation(api_key, workspace, project))
 
 
+def _project_types(model: dict) -> str:
+    """The project types a catalog entry labels; ``projectTypes: null`` means all but the excluded ones."""
+    if "projectTypes" not in model:
+        return ""
+    if model["projectTypes"] is not None:
+        return ", ".join(model["projectTypes"])
+    excluded = model.get("excludedProjectTypes") or []
+    return f"all but {', '.join(excluded)}" if excluded else "all"
+
+
 def _models(args: Any) -> None:
     from roboflow.cli._table import format_table
 
@@ -282,6 +314,7 @@ def _models(args: Any) -> None:
             {
                 "id": model.get("id", ""),
                 "name": model.get("name", ""),
+                "project_types": _project_types(model),
                 "available": "yes" if model.get("available", True) else "no",
                 "default": "yes" if model.get("isDefault") else "",
                 "credits": model.get("creditsPerImage", ""),
@@ -291,8 +324,8 @@ def _models(args: Any) -> None:
         ]
         return format_table(
             rows,
-            columns=["id", "name", "available", "default", "credits", "ontology"],
-            headers=["ID", "NAME", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY"],
+            columns=["id", "name", "project_types", "available", "default", "credits", "ontology"],
+            headers=["ID", "NAME", "PROJECT TYPES", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY"],
         )
 
     _workspace_command(args, lambda key, workspace: _rfapi().list_autolabel_models(key, workspace), text=table)

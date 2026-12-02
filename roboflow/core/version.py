@@ -35,6 +35,7 @@ from roboflow.util import http
 from roboflow.util.annotations import amend_data_yaml
 from roboflow.util.general import extract_zip, save_response_content, write_line
 from roboflow.util.model_processor import (
+    UnsupportedModelError,
     package_custom_weights,
     package_custom_weights_interactive,
     validate_model_type_for_project,
@@ -689,6 +690,8 @@ class Version:
             filename (str, optional): The name of the weights file. Defaults to "weights/best.pt".
             interactive (bool): Ask before overriding packaging mismatches. If False, raise instead.
         """
+        if model_type == "owlv2":
+            raise UnsupportedModelError("Use workspace.deploy_model to upload an open-vocabulary OWLv2 model.")
         package = package_custom_weights_interactive if interactive else package_custom_weights
         bundle = package(model_type, model_path, filename, build_dir=model_path)
 

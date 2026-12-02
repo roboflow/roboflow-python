@@ -1155,6 +1155,31 @@ def merge_annotation_batches(api_key, workspace_url, project_url, *, source_batc
     return _annotation_administration_response(response)
 
 
+# Per-call cap on images moved into a batch, for imageIds and for the images a tag resolves to.
+MAX_MOVE_TO_BATCH_IMAGES = 1000
+
+
+def move_images_to_batch(
+    api_key, workspace_url, project_url, *, batch_name=None, batch_id=None, image_ids=None, tag=None
+):
+    """POST /{ws}/{proj}/annotation-batches/move — move images, by IDs or tag, into a batch named or identified."""
+    payload: Dict[str, Any] = {}
+    if image_ids is not None:
+        payload["imageIds"] = image_ids
+    if tag is not None:
+        payload["tag"] = tag
+    if batch_name is not None:
+        payload["batchName"] = batch_name
+    if batch_id is not None:
+        payload["batchId"] = batch_id
+    response = http.post(
+        f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/move",
+        params={"api_key": api_key},
+        json=payload,
+    )
+    return _annotation_administration_response(response)
+
+
 def delete_annotation_batch(api_key, workspace_url, project_url, batch_id, *, permanent=False):
     """Delete a batch, retaining its images as unassigned unless permanent is true."""
     response = http.delete(
@@ -1492,9 +1517,10 @@ def list_autolabel_models(api_key, workspace_url):
     """Fetch the foundation-model catalog for hosted auto-labeling.
 
     Calls ``GET /:workspace/autolabel/models``. Returns ``{models: [...]}``
-    where each entry carries ``id``, ``name``, ``guidance``, ``ontologyFormat``,
-    ``creditsPerImage``, ``isDefault`` and per-workspace ``available`` (with an
-    ``unavailableReason`` when the plan blocks a model).
+    where each entry carries ``id``, ``name``, ``labelType``, ``guidance``,
+    ``projectTypes``, ``ontologyFormat``, ``creditsPerImage``, ``isDefault``
+    and per-workspace ``available`` (with an ``unavailableReason`` when the
+    plan blocks a model); ``Workspace.autolabel_models`` lists every field.
     """
     response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/models",
@@ -1551,22 +1577,28 @@ def start_autolabel_job(
     model_options=None,
     existing_annotations=None,
     keypoint_confidence_threshold=None,
+    size_filter=None,
 ):
     """Start a hosted auto-label job over a batch.
 
     Calls ``POST /:workspace/:project/autolabel``. ``model_type`` is sent
     as-is: a catalog id from ``list_autolabel_models`` (for example
-    ``gpt-6-astra-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
-    Roboflow model id in ``model_options["modelId"]``. ``ontology`` is keyed
-    by prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``gpt-6-2-sol-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
+    Roboflow model id in ``model_options["modelId"]``, or ``video-segment``
+    to label a batch of videos in an action-recognition project (see
+    ``Project.autolabel``). ``ontology`` is keyed by prompt:
+    ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
     The backend fans
     ``default_confidence`` out across the ontology when
     ``confidence_thresholds`` is omitted and defaults ``num_images_to_label``
     to the whole batch. ``existing_annotations`` is ``"replace"`` (the server
     default), ``"preserve"`` or ``"merge"``; see ``Project.autolabel``.
-    ``keypoint_confidence_threshold`` (0-1, keypoint-detection projects only)
-    is the lowest confidence a predicted keypoint needs to be saved as
-    visible; the server default is 0.6. Returns
+    ``keypoint_confidence_threshold`` (0-1, keypoint-detection projects
+    labeled with a trained keypoint model) is the lowest confidence a
+    predicted keypoint needs to be saved as visible; the server default is
+    0.6. ``size_filter`` is sent as ``sizeFilter``: any of ``minWidth``,
+    ``maxWidth``, ``minHeight`` and ``maxHeight`` in image pixels, e.g.
+    ``{"minWidth": 20, "maxWidth": 400}``. Returns
     ``{jobId, annotationJobId, message}``.
 
     Raises:
@@ -1582,6 +1614,7 @@ def start_autolabel_job(
         "reviewerEmail": reviewer_email,
         "modelOptions": model_options,
         "keypointConfidenceThreshold": keypoint_confidence_threshold,
+        "sizeFilter": size_filter,
     }
     payload.update({key: value for key, value in optional.items() if value is not None})
     payload.update(existing_annotations_flags(existing_annotations))
@@ -1596,7 +1629,8 @@ def start_autolabel_job(
 def get_autolabel_job(api_key, workspace_url, job_id):
     """Fetch per-subjob status and progress for a hosted auto-label job.
 
-    Calls ``GET /:workspace/autolabel/jobs/:jobId``.
+    Calls ``GET /:workspace/autolabel/jobs/:jobId``. Video jobs add
+    progress fields; ``Workspace.autolabel_job`` lists them.
     """
     response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/jobs/{job_id}",

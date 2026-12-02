@@ -31,6 +31,54 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
+  `roboflow autolabel start --min-width 20 --max-width 400` (also
+  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's `sizeFilter`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- `roboflow autolabel models` shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Changed
+
+- The Auto Label docs cover keypoint-detection projects labeled by the
+  catalog's keypoint models (ex: `gemini-4-argon-keypoints`), which place each
+  class skeleton's keypoints and ignore `keypoint_confidence_threshold`, and
+  use current model ids in their examples: `gpt-6-astra-boxes` still runs but
+  is no longer listed by `Workspace.autolabel_models()`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+## 1.7.4
+
+### Added
+
+- Move existing images into an annotation batch, by image IDs or by tag.
+  `Project.move_images_to_batch(batch_name=..., image_ids=[...])` (or
+  `tag=...`, or `batch_id=...` for an existing batch) returns
+  `{batchId, batchName, moved, skipped}`; `batch_name` reuses the batch with
+  that name or creates it. One call moves at most 1000 images, by IDs or by
+  tag; a larger tag is refused before anything moves. The CLI is
+  `roboflow annotation batch move -p <project> (--batch-name N | --batch-id ID)
+  (--tag T | --image-id ID ...)`, with `--json` and the usual exit codes.
+  Needs the `POST /{workspace}/{project}/annotation-batches/move` API
+  ([#565](https://github.com/roboflow/roboflow-python/pull/565)).
+- `rf.workspace().workflow_evals().search_dataset(dataset_id, query=..., limit=..., cursor=...)`
+  searches the Cases of a Workflow Eval Dataset with semantic, source
+  (filename, tags, size) and saved ground-truth filters, and returns a page of
+  items with `coverage`, `total` and a `nextCursor` to continue from
+  ([#578](https://github.com/roboflow/roboflow-python/pull/578)).
+- Docs for video Auto Label on action-recognition projects:
+  `Project.autolabel(batch_id, model="video-segment", ontology={"a person jumps": "jump"},
+  model_options={"sampleFps": 2})` and
+  `roboflow autolabel start -p <project> --batch-id <batch> -m video-segment --model-options '{"sampleFps": 2}'`
+  label a batch of videos, and `Workspace.autolabel_job` documents the video
+  progress fields (`framesPlanned`, `framesSampled`, `videos`, ...). Needs a
+  Roboflow API release with action-recognition Auto Label
+  ([#585](https://github.com/roboflow/roboflow-python/pull/585)).
 - `Project.autolabel(..., keypoint_confidence_threshold=0.75)` and
   `roboflow autolabel start --keypoint-confidence 0.75` set the lowest confidence
   a predicted keypoint needs to be saved as visible when a keypoint-detection
@@ -58,6 +106,18 @@ All notable changes to this project will be documented in this file.
 - Custom model weight uploads no longer support YOLOv5, YOLOv7, YOLOv9, or
   YOLOv10. Existing models remain available for inference, and YOLO dataset
   formats remain supported ([#572](https://github.com/roboflow/roboflow-python/pull/572)).
+
+### Fixed
+
+- `TrainedModel.download()` saves the file as `weights` plus the extension of
+  the artifact that the API serves, for example `weights.onnx`. Before, it
+  always used `weights.pt`
+  ([#582](https://github.com/roboflow/roboflow-python/pull/582)).
+- Folder uploads (`upload_dataset()` and `roboflow image upload <folder>`) skip
+  a CSV with fewer than six columns, such as a table of image metadata, with a
+  warning. Before, its rows were sent as the annotation of every image they
+  named, which failed the save, even when the folder's annotation CSV also
+  listed the image ([#583](https://github.com/roboflow/roboflow-python/pull/583)).
 
 ## 1.7.3
 
