@@ -1384,6 +1384,7 @@ class Project:
         image: str,
         ontology: Optional[_AutolabelOntology] = None,
         confidence_threshold: Optional[float] = None,
+        reference_examples: Optional[List[str]] = None,
     ) -> Dict:
         """Preview one image with a foundation model before starting an auto-label job.
 
@@ -1404,6 +1405,9 @@ class Project:
                 dataset's own classes.
             confidence_threshold: Detection threshold between 0.0 and 1.0
                 (sam3 only; other models ignore it).
+            reference_examples: Label by Example: ids of labeled images of this
+                project the model sees as examples, as ``Project.autolabel``
+                takes them, to check them on a sample before the job.
 
         Returns:
             Dict: ``{model, predictions, summary, blockErrors?}``. ``summary.byClass``
@@ -1420,6 +1424,7 @@ class Project:
             image=_autolabel_image_payload(image),
             ontology=_autolabel_ontology_payload(ontology),
             confidence_threshold=confidence_threshold,
+            reference_examples=reference_examples,
         )
 
     def autolabel(
@@ -1442,6 +1447,7 @@ class Project:
         workflow_output: Optional[str] = None,
         workflow_inputs: Optional[Dict[str, Any]] = None,
         workflow_image_input: Optional[str] = None,
+        reference_examples: Optional[List[str]] = None,
     ) -> Dict:
         """Start a hosted auto-label job over a batch of images, or of videos.
 
@@ -1555,6 +1561,19 @@ class Project:
                 other inputs, by input name, e.g. ``{"confidence": 0.3}``.
             workflow_image_input: Workflow jobs only. The Workflow input that
                 takes the image (server default: ``"image"``).
+            reference_examples: Label by Example: ids of up to 10 labeled
+                images of this project, which the model sees with their boxes
+                of the job's classes before every image it labels, e.g.
+                ``["image-id-1", "image-id-2"]`` (the ``id`` of an image from
+                ``search(class_name="umbrella", in_dataset=True)``). Each must be
+                in the project's dataset, not only in a batch or in review, and
+                have at least one box of those classes. Only the models with
+                ``takesReferenceExamples`` in ``Workspace.autolabel_models()``
+                take them, on object- and keypoint-detection projects. The
+                server refuses an image the project does not have
+                (``REFERENCE_EXAMPLE_NOT_FOUND``), and examples for any other
+                model or with more than one prompt for a class in ``ontology``
+                (``INVALID_REFERENCE_EXAMPLES``).
 
         Returns:
             Dict: ``{jobId, annotationJobId, message}``. Poll progress with
@@ -1574,6 +1593,12 @@ class Project:
             Place the class skeletons on a keypoint-detection project:
 
             >>> job = project.autolabel("batch-id", model="gemini-4-argon-keypoints")
+
+            Show the model labeled images of the project (Label by Example):
+
+            >>> job = project.autolabel("batch-id", model="gemini-4-argon-boxes",
+            ...                         ontology={"a green umbrella": "umbrella"},
+            ...                         reference_examples=["image-id-1", "image-id-2"])
 
             Label a batch of videos in an action-recognition project:
 
@@ -1626,6 +1651,7 @@ class Project:
             existing_annotations=existing_annotations,
             keypoint_confidence_threshold=keypoint_confidence_threshold,
             size_filter=size_filter,
+            reference_examples=reference_examples,
             **workflow,
         )
 

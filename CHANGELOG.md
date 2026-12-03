@@ -26,6 +26,15 @@ All notable changes to this project will be documented in this file.
   `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
   `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs
   ([#594](https://github.com/roboflow/roboflow-python/pull/594)).
+- Label by Example:
+  `Project.autolabel("batch-id", model="gemini-4-argon-boxes", reference_examples=["image-id-1", "image-id-2"])`
+  and `roboflow autolabel start --reference-example image-id-1
+  --reference-example image-id-2` show the model up to 10 labeled images of
+  the project, with their boxes of the job's classes, before every image it
+  labels. `Project.autolabel_preview` and `roboflow autolabel preview` take
+  them too, and `roboflow autolabel models` marks the models that take them
+  (`takesReferenceExamples` in `Workspace.autolabel_models()`)
+  ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
 
 ### Changed
 

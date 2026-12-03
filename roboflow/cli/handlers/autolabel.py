@@ -38,6 +38,14 @@ def preview(
     confidence: Annotated[
         Optional[float], typer.Option("--confidence", help="Detection threshold from 0.0 to 1.0 (sam3 only)")
     ] = None,
+    reference_examples: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--reference-example",
+            help="Label by Example: ID of a labeled image of the project the model sees as an example; repeat for "
+            "up to 10. Only models with EXAMPLES in 'autolabel models' take them",
+        ),
+    ] = None,
 ) -> None:
     """Preview one image with a foundation model. Free: no job is created. Not available for video-segment."""
     args = ctx_to_args(ctx, project=project)
@@ -54,6 +62,7 @@ def preview(
             image=resolved_image,
             ontology=resolved_ontology,
             confidence_threshold=confidence,
+            reference_examples=reference_examples,
         ),
     )
 
@@ -183,6 +192,14 @@ def start(
             "--workflow-image-input", help="Workflow jobs: the Workflow input that takes the image (default: image)"
         ),
     ] = None,
+    reference_examples: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--reference-example",
+            help="Label by Example: ID of a labeled image of the project the model sees as an example; repeat for "
+            "up to 10. Only models with EXAMPLES in 'autolabel models' take them",
+        ),
+    ] = None,
 ) -> None:
     """Start a hosted auto-label job over a batch of images, or of videos with -m video-segment.
 
@@ -231,6 +248,7 @@ def start(
             ),
             keypoint_confidence_threshold=keypoint_confidence,
             size_filter=size_filter,
+            reference_examples=reference_examples,
             **workflow,
         )
 
@@ -372,13 +390,14 @@ def _models(args: Any) -> None:
                 "default": "yes" if model.get("isDefault") else "",
                 "credits": model.get("creditsPerImage", ""),
                 "ontology": model.get("ontologyFormat", ""),
+                "examples": "yes" if model.get("takesReferenceExamples") else "",
             }
             for model in data.get("models", [])
         ]
         return format_table(
             rows,
-            columns=["id", "name", "project_types", "available", "default", "credits", "ontology"],
-            headers=["ID", "NAME", "PROJECT TYPES", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY"],
+            columns=["id", "name", "project_types", "available", "default", "credits", "ontology", "examples"],
+            headers=["ID", "NAME", "PROJECT TYPES", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY", "EXAMPLES"],
         )
 
     _workspace_command(args, lambda key, workspace: _rfapi().list_autolabel_models(key, workspace), text=table)

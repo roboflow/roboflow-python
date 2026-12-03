@@ -333,12 +333,15 @@ roboflow autolabel start -p my-actions --batch-id <video-batch-id> -m video-segm
   --ontology '{"a person jumps": "jump"}' --model-options '{"sampleFps": 2}'
 roboflow autolabel start -p my-project --batch-id <batch-id> -m vehicle-detector --model-type workflow \
   --workflow-output predictions --class-mapping '{"car": "vehicle", "truck": "vehicle"}' --confidence 0.4
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gemini-4-argon-boxes \
+  --ontology '{"a green umbrella": "umbrella"}' --reference-example <image-id> --reference-example <image-id>
 roboflow autolabel job <job-id>
 roboflow autolabel job <job-id> -p other-workspace/my-project
 ```
 
 `models` lists the catalog for the workspace (id, the project types each
-model labels, availability, credits per image, default). `preview` runs one
+model labels, availability, credits per image, default, and whether it takes
+reference examples). `preview` runs one
 image through a model for free so you can compare candidates before spending
 credits. `start` creates the job and prints
 `jobId` and `annotationJobId`; poll it with `job`. Pass the ontology either as
@@ -360,7 +363,11 @@ model whose project types in `models` include `keypoint-detection` (ex:
 `gemini-4-argon-keypoints`), which places the keypoints of each class skeleton;
 classes without a skeleton get no labels. With a trained keypoint model,
 `--keypoint-confidence` sets the lowest confidence a keypoint needs to be saved
-as visible (server default 0.6). Action-recognition projects
+as visible (server default 0.6). `--reference-example`, repeated for up to 10
+images, shows the model labeled images of the project as examples (Label by
+Example): each must be in the project's dataset, not only in a batch or in
+review, with a box of the job's classes, and only the models marked in the
+`EXAMPLES` column of `models` take them. Action-recognition projects
 label a batch of up to 50 videos with `-m video-segment` (it is not in
 `models`): the ontology maps one action description to each class, and the
 class must already exist in the project. `--model-options '{"sampleFps": n}'`
@@ -390,6 +397,8 @@ job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat"
                         size_filter={"minWidth": 20, "minHeight": 20})
 job = project.autolabel("batch-id", model="vehicle-detector", model_type="workflow",
                         workflow_output="predictions", class_mapping={"car": "vehicle"})
+job = project.autolabel("batch-id", model="gemini-4-argon-boxes", ontology={"a green umbrella": "umbrella"},
+                        reference_examples=["image-id-1", "image-id-2"])
 project.autolabel_job(job["jobId"])["status"]
 ```
 
