@@ -2,24 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
-## 1.7.5
+## Unreleased
 
 ### Added
 
-- Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
-  See [Upload a custom OWLv2 model](docs/owlv2-upload.md)
-  ([#569](https://github.com/roboflow/roboflow-python/pull/569)).
-- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
-  `roboflow autolabel start --min-width 20 --max-width 400` (also
-  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
-  in image pixels. Each bound is optional and inclusive; a polygon, mask or
-  keypoint instance is measured by the box around it, and classification
-  projects ignore the filter. Sent as the API's `sizeFilter`
-  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
-- `roboflow autolabel models` shows the project types each model labels, now
-  that the catalog has keypoint and classification models besides detection
-  and segmentation ones
-  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 - Auto Label with a saved Workflow:
   `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
   and `roboflow autolabel start --model-type workflow --workflow-output
@@ -38,6 +24,25 @@ All notable changes to this project will be documented in this file.
   them too, and `roboflow autolabel models` marks the models that take them
   (`takesReferenceExamples` in `Workspace.autolabel_models()`)
   ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
+
+## 1.7.5
+
+### Added
+
+- Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
+  See [Upload a custom OWLv2 model](docs/owlv2-upload.md)
+  ([#569](https://github.com/roboflow/roboflow-python/pull/569)).
+- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
+  `roboflow autolabel start --min-width 20 --max-width 400` (also
+  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's `sizeFilter`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- `roboflow autolabel models` shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
 
 ### Changed
 
