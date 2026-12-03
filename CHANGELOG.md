@@ -2,10 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 1.7.5
 
 ### Added
 
+- Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
+  See [Upload a custom OWLv2 model](docs/owlv2-upload.md)
+  ([#569](https://github.com/roboflow/roboflow-python/pull/569)).
 - `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
   `roboflow autolabel start --min-width 20 --max-width 400` (also
   `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
@@ -44,6 +47,14 @@ All notable changes to this project will be documented in this file.
   use current model ids in their examples: `gpt-6-astra-boxes` still runs but
   is no longer listed by `Workspace.autolabel_models()`
   ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Fixed
+
+- `Project.train()` uses aspect-preserving resize with black padding by default
+  for oriented object detection. `Version.train()` uses server-side export
+  preparation for oriented object detection and returns the run's `TrainedModel`.
+  Use `Version.create_training()` to start a run and track it separately
+  ([#590](https://github.com/roboflow/roboflow-python/pull/590)).
 
 ## 1.7.4
 

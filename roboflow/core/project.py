@@ -11,7 +11,7 @@ import filetype
 
 from roboflow.adapters import rfapi
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError
-from roboflow.config import API_URL, DEMO_KEYS
+from roboflow.config import API_URL, DEMO_KEYS, TYPE_ORIENTED_OBJECT_DETECTION
 from roboflow.core.version import Version
 from roboflow.util import http
 from roboflow.util.autolabel_utils import Ontology as _AutolabelOntology
@@ -268,19 +268,26 @@ class Project:
         plot_in_notebook=False,
     ):
         """
-        Ask the Roboflow API to train a previously exported version's dataset.
+        Generate a dataset version and ask the Roboflow API to train it.
 
         Args:
+            new_version_settings: Version generation settings. When omitted, enable
+                auto-orient and resize to 640x640. Oriented object detection projects
+                preserve the aspect ratio with black padding; other project types
+                use Stretch. Explicit settings are passed through unchanged.
             speed: Whether to train quickly or accurately. Note: accurate training is a paid feature. Default speed is `fast`.
             checkpoint: A string representing the checkpoint to use while training
-            plot: Whether to plot the training loss curve. Default is False.
+            plot_in_notebook: Whether to plot the training loss curve. Defaults to False and is unavailable for oriented object detection.
 
         Returns:
-            True
+            The trained model.
 
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
+            RoboflowError: If oriented object detection training cannot be started or completed.
+            ValueError: If notebook plotting is requested for oriented object detection.
+            TimeoutError: If the oriented object detection export is still preparing.
 
         Example:
             >>> import roboflow
@@ -289,25 +296,36 @@ class Project:
 
             >>> project = rf.workspace().project("PROJECT_ID")
 
-            >>> version = project.version(1)
-
-            >>> version.train()
+            >>> model = project.train()
         """  # noqa: E501 // docs
+
+        oriented = self.type == TYPE_ORIENTED_OBJECT_DETECTION
+        if oriented and plot_in_notebook:
+            raise ValueError("Notebook plotting is unavailable for oriented object detection training.")
 
         if new_version_settings is None:
             new_version_settings = {
                 "preprocessing": {
                     "auto-orient": True,
-                    "resize": {"width": 640, "height": 640, "format": "Stretch to"},
+                    "resize": {
+                        "width": 640,
+                        "height": 640,
+                        "format": "Fit (black edges) in" if oriented else "Stretch to",
+                    },
                 },
                 "augmentation": {},
             }
 
-        new_version = self.generate_version(settings=new_version_settings)
-        new_version = self.version(new_version)
-        new_model = new_version.train(speed=speed, checkpoint=checkpoint, plot_in_notebook=plot_in_notebook)
-
-        return new_model
+        version_number = self.generate_version(settings=new_version_settings)
+        try:
+            version = self.version(version_number)
+            return version.train(speed=speed, checkpoint=checkpoint, plot_in_notebook=plot_in_notebook)
+        except rfapi.RoboflowError as error:
+            if not oriented:
+                raise
+            raise rfapi.RoboflowError(
+                f"Dataset version {version_number} was created. {error}", status_code=error.status_code
+            ) from error
 
     def version(self, version_number: int, local: Optional[str] = None):
         """
