@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## 1.7.5
 
+### Fixed
+
+- Support Typer's vendored Click implementation for CLI usage errors, aborts,
+  completion failures and argument ordering. Remove the Typer upper bound from
+  both full and slim requirements; test the legacy and latest Typer layouts.
+
 ### Added
 
 - Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
