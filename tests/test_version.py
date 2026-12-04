@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 import responses
+from responses.matchers import json_params_matcher
 
 from roboflow.adapters import rfapi
 from roboflow.config import (
@@ -713,3 +714,105 @@ class TestCreateActionRecognitionTraining(unittest.TestCase):
         self.assertEqual(body["modelType"], "cosmos3-edge")
         self.assertEqual(body["trainRecipe"], recipe)
         self.assertEqual(training.status, "queued")
+
+
+class TestOrientedObjectDetectionTraining(unittest.TestCase):
+    BASE = f"{API_URL}/test-workspace/test-project/4"
+    TRAININGS = f"{BASE}/v2/trainings"
+
+    def _version(self):
+        mock_generating_url_response(self.BASE)
+        return get_version(
+            project_name="test-project",
+            workspace_name="test-workspace",
+            version_number="4",
+            type="oriented-object-detection",
+        )
+
+    @responses.activate
+    def test_create_training_asks_server_to_prepare_explicit_model_export(self):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher({"ensureExport": True, "modelType": "rfdetr-obb-example", "epochs": 5})],
+        )
+
+        training = version.create_training(model_type="rfdetr-obb-example", epochs=5)
+
+        self.assertIsInstance(training, Training)
+        self.assertEqual((training.training_id, training.status), ("training-1", "queued"))
+        self.assertEqual(started.call_count, 1)
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep", side_effect=AssertionError("The version has finished generating"))
+    def test_create_training_rejects_a_completed_empty_version(self, _sleep):
+        version = self._version()
+        responses.replace(responses.GET, self.BASE, json={"version": {"generating": False, "images": 0}})
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "version 4 has no generated images"):
+            version.create_training()
+
+        self.assertEqual([call.request.method for call in responses.calls], ["GET"])
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep", side_effect=AssertionError("The response disallows retries"))
+    def test_create_training_respects_non_retryable_export_conflict(self, _sleep):
+        version = self._version()
+        conflict = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            status=409,
+            json={"code": "TRAINING_EXPORT_PENDING", "retryable": False, "error": "Export unavailable"},
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "Export unavailable") as raised:
+            version.create_training()
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(conflict.call_count, 1)
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_surfaces_a_terminal_failure_for_the_started_run(self, _sleep):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher({"ensureExport": True})],
+        )
+        failed = responses.add(
+            responses.GET,
+            f"{self.TRAININGS}/get?api_key=test-api-key&trainingId=training-1",
+            json={"trainingId": "training-1", "status": "failed", "models": []},
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "Training training-1 on version 4 ended with status 'failed'"):
+            version.train()
+
+        self.assertEqual((started.call_count, failed.call_count), (1, 1))
+
+    @responses.activate
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_reports_the_started_run_when_a_status_read_fails(self, _sleep):
+        version = self._version()
+        started = responses.add(
+            responses.POST,
+            self.TRAININGS,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+        )
+        read = responses.add(
+            responses.GET,
+            f"{self.TRAININGS}/get?api_key=test-api-key&trainingId=training-1",
+            status=503,
+            body="Unavailable URL with api_key=test-api-key",
+        )
+
+        with self.assertRaisesRegex(rfapi.RoboflowError, "training-1 on version 4") as raised:
+            version.train()
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertNotIn("test-api-key", str(raised.exception))
+        self.assertEqual((started.call_count, read.call_count), (1, 1))
