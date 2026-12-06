@@ -673,13 +673,13 @@ def _handle_annotate(args):  # noqa: ANN001
         output_error(args, f"Annotation file not found: {annotation_path}")
         return
 
-    with open(annotation_path) as f:
+    with open(annotation_path, encoding="utf-8") as f:
         annotation_string = f.read()
 
     annotation_name = os.path.basename(annotation_path)
     labelmap = None
     if args.labelmap:
-        with open(args.labelmap) as f:
+        with open(args.labelmap, encoding="utf-8") as f:
             labelmap = json.load(f)
 
     rfapi.save_annotation(

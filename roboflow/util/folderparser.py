@@ -294,7 +294,7 @@ def _loadAnnotations(folder, annotations):
     for ann in annotations:
         extension = ann["extension"]
         if extension == ".json":
-            with open(f"{folder}{ann['file']}") as f:
+            with open(f"{folder}{ann['file']}", encoding="utf-8") as f:
                 parsed = json.load(f)
                 parsedType = _guessAnnotationFileFormat(parsed, extension)
                 if parsedType:
@@ -316,7 +316,7 @@ def _is_annotation_csv(folder, ann):
     # holds no annotations.
     if ann["name"] == "_classes.csv":
         return True
-    with open(f"{folder}{ann['file']}") as f:
+    with open(f"{folder}{ann['file']}", encoding="utf-8") as f:
         columns = len(f.readline().split(","))
     if columns < 6:
         print(f"warning: skipping {ann['file']}: annotation CSVs have at least six columns")
@@ -325,7 +325,7 @@ def _is_annotation_csv(folder, ann):
 
 def _read_jsonl(path):
     data = []
-    with open(path) as file:
+    with open(path, encoding="utf-8") as file:
         for linenum, line in enumerate(file, 1):
             if not line:
                 continue
@@ -339,7 +339,7 @@ def _read_jsonl(path):
 
 def _parseAnnotationCSV(filename):
     # TODO: use a proper CSV library?
-    with open(filename) as f:
+    with open(filename, encoding="utf-8") as f:
         lines = f.readlines()
     headers = [h.strip() for h in lines[0].split(",")]
     # Multi-label classification csv typically named _classes.csv
