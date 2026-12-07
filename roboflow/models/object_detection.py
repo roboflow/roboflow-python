@@ -270,6 +270,7 @@ class ObjectDetectionModel(InferenceModel):
                 prediction_type=OBJECT_DETECTION_MODEL,
                 image_dims=image_dims,
                 colors=self.colors,
+                numpy_image_is_bgr=True,
             )
         # Returns base64 encoded Data
         elif self.format == "image":
