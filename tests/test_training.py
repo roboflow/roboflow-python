@@ -1,7 +1,10 @@
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+from PIL import Image
 
 from roboflow.config import (
     CLASSIFICATION_MODEL,
@@ -45,6 +48,56 @@ class TestTrainedModelPredict(unittest.TestCase):
                 self.assertEqual(predict.call_args.kwargs["confidence"], 17)
                 self.assertEqual(predict.call_args.kwargs["overlap"], 9)
                 self.assertEqual(predict.call_args.kwargs["format"], "json")
+
+    def assert_uploaded_jpeg(self, source, mode, colors):
+        import numpy as np
+
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        with patch("roboflow.models.inference.http.post") as post:
+            post.return_value.json.return_value = {"predictions": []}
+            group = model.predict(source)
+
+        post.assert_called_once()
+        name, content, media_type = post.call_args.kwargs["data"].fields["file"]
+        self.assertEqual((name, media_type), ("imageToUpload", "image/jpeg"))
+        with Image.open(BytesIO(content)) as uploaded:
+            self.assertEqual((uploaded.format, uploaded.mode, uploaded.size), ("JPEG", mode, (32, 16)))
+            for x, color in zip((3, 27), colors, strict=True):
+                np.testing.assert_allclose(uploaded.getpixel((x, 8)), color, atol=2)
+        self.assertEqual(group.image_dims, {"width": "32", "height": "16"})
+
+    def test_predict_uploads_rgba_file_and_array(self):
+        import numpy as np
+
+        left, right = (199, 45, 17), (21, 81, 219)
+        rgba = Image.new("RGBA", (32, 16), (*left, 0))
+        rgba.paste((*right, 128), (16, 0, 32, 16))
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = Path(directory) / "input.png"
+            rgba.save(image_path)
+            for source in (str(image_path), np.asarray(rgba)):
+                with self.subTest(source=type(source).__name__):
+                    self.assert_uploaded_jpeg(source, "RGB", (left, right))
+
+    def test_predict_resolves_transparent_palette_and_grayscale_alpha(self):
+        palette = Image.new("P", (32, 16), 1)
+        palette.putpalette([0, 0, 0, 19, 162, 231])
+        palette.info["transparency"] = bytes([255, 0])
+        cases = [(palette, (19, 162, 231)), (Image.new("LA", (32, 16), (71, 0)), (71, 71, 71))]
+        with tempfile.TemporaryDirectory() as directory:
+            for image, color in cases:
+                with self.subTest(mode=image.mode):
+                    image_path = Path(directory) / "input.png"
+                    image.save(image_path)
+                    self.assert_uploaded_jpeg(str(image_path), "RGB", (color, color))
+
+    def test_predict_preserves_existing_jpeg_modes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for mode, color in (("L", 81), ("CMYK", (50, 80, 110, 130))):
+                with self.subTest(mode=mode):
+                    image_path = Path(directory) / "input.jpg"
+                    Image.new(mode, (32, 16), color).save(image_path)
+                    self.assert_uploaded_jpeg(str(image_path), mode, (color, color))
 
 
 class TestTrainedModelVideo(unittest.TestCase):
