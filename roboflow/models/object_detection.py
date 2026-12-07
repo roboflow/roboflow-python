@@ -6,12 +6,10 @@ import os
 import random
 import urllib
 
-from PIL import Image
-
 from roboflow.config import OBJECT_DETECTION_MODEL, OBJECT_DETECTION_URL
 from roboflow.models.inference import InferenceModel
 from roboflow.util import http
-from roboflow.util.image_utils import check_image_url
+from roboflow.util.image_utils import check_image_url, open_local_prediction_image
 from roboflow.util.prediction import PredictionGroup
 from roboflow.util.versions import print_warn_for_wrong_dependencies_versions
 
@@ -173,7 +171,7 @@ class ObjectDetectionModel(InferenceModel):
             self.__exception_check(image_path_check=image_path)
 
         original_dimensions = None
-        should_resize = False
+        resized = False
         # If image is local image
         if not hosted:
             import cv2
@@ -184,7 +182,8 @@ class ObjectDetectionModel(InferenceModel):
             )
 
             if isinstance(image_path, str):
-                image = Image.open(image_path).convert("RGB")
+                with open_local_prediction_image(image_path) as source:
+                    image = source.convert("RGB")
                 dimensions = image.size
                 original_dimensions = copy.deepcopy(dimensions)
 
@@ -200,7 +199,7 @@ class ObjectDetectionModel(InferenceModel):
                                 int(self.preprocessing["resize"]["height"]),
                             )
                         )
-                        dimensions = image.size
+                        resized = True
 
                 # Create buffer
                 buffered = io.BytesIO()
@@ -248,7 +247,7 @@ class ObjectDetectionModel(InferenceModel):
         if self.format == "json":
             resp_json = resp.json()
 
-            if should_resize and original_dimensions is not None:
+            if resized and original_dimensions is not None:
                 new_preds = []
                 for p in resp_json["predictions"]:
                     p["x"] = int(p["x"] * (int(original_dimensions[0]) / int(self.preprocessing["resize"]["width"])))
