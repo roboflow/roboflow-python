@@ -73,28 +73,23 @@ class InferenceModel:
         import numpy as np
 
         if isinstance(image_path, np.ndarray):
-            # Convert numpy array to PIL Image
             image = Image.fromarray(image_path)
-            dimensions = image.size
-            image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
-            buffered = io.BytesIO()
-            image.save(buffered, quality=90, format="JPEG")
-            data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
-            return {}, {"data": data, "headers": {"Content-Type": data.content_type}}, image_dims
+        else:
+            validate_image_path(image_path)
+            if urllib.parse.urlparse(image_path).scheme in ("http", "https"):
+                image_dims = {"width": "Undefined", "height": "Undefined"}
+                return {"image": image_path}, {}, image_dims
+            image = Image.open(image_path)
 
-        validate_image_path(image_path)
-
-        hosted_image = urllib.parse.urlparse(image_path).scheme in ("http", "https")
-
-        if hosted_image:
-            image_dims = {"width": "Undefined", "height": "Undefined"}
-            return {"image": image_path}, {}, image_dims
-
-        image = Image.open(image_path)
-        dimensions = image.size
-        image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
         buffered = io.BytesIO()
-        image.save(buffered, quality=90, format="JPEG")
+        with image:
+            image_dims = {"width": str(image.width), "height": str(image.height)}
+            if image.mode == "P":
+                # Resolve the palette even when PNG transparency is stored per entry.
+                image = image.convert("RGBA")
+            if image.mode in ("RGBA", "LA", "PA"):
+                image = image.convert("RGB")
+            image.save(buffered, quality=90, format="JPEG")
         data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
         return (
             {},

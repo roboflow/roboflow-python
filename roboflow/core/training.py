@@ -81,7 +81,8 @@ class TrainedModel:
 
         The id is passed straight to serverless, which resolves the model and
         its task. Returns a ``PredictionGroup``. Set ``hosted=True`` when
-        ``image_path`` is a public URL.
+        ``image_path`` is a public URL. Local images and NumPy arrays are uploaded as JPEG.
+        For RGBA, grayscale-alpha, and palette images, alpha is discarded before JPEG encoding.
         """
         task = task_of_model_type(self.model_type or "")
         prediction_type = _prediction_type_for_task(task)
