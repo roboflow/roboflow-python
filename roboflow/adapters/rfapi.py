@@ -1814,17 +1814,36 @@ def get_workflow(api_key, workspace_url, workflow_url):
     return response.json()
 
 
+# createWorkflow takes its fields in the query string. Servers reject long URLs,
+# and a definition with Custom Python blocks can run to tens of kilobytes once
+# URL-encoded, so past this length the definition goes through updateWorkflow,
+# which takes it in the request body.
+_MAX_CREATE_WORKFLOW_QUERY_LENGTH = 2048
+
+
 def create_workflow(api_key, workspace_url, *, name, url=None, config=None, template=None):
     """POST /{ws}/createWorkflow — create a workflow.
 
     The API validates ``name``, ``url``, ``template``, and ``config`` as
-    query-string parameters (all required strings).
+    query-string parameters (all required strings). When ``config`` would make
+    the query string longer than ``_MAX_CREATE_WORKFLOW_QUERY_LENGTH``
+    characters, the workflow is created with an empty config and the
+    definition is then saved with :func:`update_workflow`.
 
     Args:
         name: Display name for the workflow.
         url: URL slug. Auto-generated from *name* when ``None``.
         config: JSON string of the workflow config. Defaults to ``"{}"``.
         template: JSON string of the workflow template. Defaults to ``"{}"``.
+
+    Returns:
+        The createWorkflow response.
+
+    Raises:
+        RoboflowError: If the workflow can't be created, or if it was created
+            but its definition couldn't be saved. In the second case the
+            message names the new workflow, so the definition can be saved
+            with an update.
     """
     if url is None:
         import re
@@ -1844,13 +1863,55 @@ def create_workflow(api_key, workspace_url, *, name, url=None, config=None, temp
         "template": template,
         "config": config,
     }
+    deferred_config = None
+    if config != "{}" and len(urllib.parse.urlencode(params)) > _MAX_CREATE_WORKFLOW_QUERY_LENGTH:
+        deferred_config = config
+        params["config"] = "{}"
     response = http.post(
         f"{API_URL}/{workspace_url}/createWorkflow",
         params=params,
     )
     if response.status_code not in (200, 201):
         raise RoboflowError(response.text)
-    return response.json()
+    created = response.json()
+    if deferred_config is not None:
+        _save_new_workflow_config(api_key, workspace_url, created, name=name, url=url, config=deferred_config)
+    return created
+
+
+def _save_new_workflow_config(api_key, workspace_url, created, *, name, url, config):
+    """Save a just-created workflow's config with :func:`update_workflow`.
+
+    updateWorkflow needs the workflow's internal ID. It comes from the
+    createWorkflow response when that has one, and from :func:`get_workflow`
+    otherwise.
+    """
+    workflow = created.get("workflow", created) if isinstance(created, dict) else None
+    if not isinstance(workflow, dict):
+        workflow = {}
+    workflow_url = workflow.get("url") or url
+    try:
+        if not workflow.get("id"):
+            fetched = get_workflow(api_key, workspace_url, workflow_url)
+            workflow = fetched.get("workflow", fetched) if isinstance(fetched, dict) else None
+            if not isinstance(workflow, dict):
+                workflow = {}
+        workflow_id = workflow.get("id")
+        if not workflow_id:
+            raise RoboflowError("the API didn't return the new workflow's ID")
+        update_workflow(
+            api_key,
+            workspace_url,
+            workflow_id=workflow_id,
+            workflow_name=workflow.get("name") or name,
+            workflow_url=workflow.get("url") or workflow_url,
+            config=config,
+        )
+    except RoboflowError as exc:
+        raise RoboflowError(
+            f"Created workflow '{workflow_url}', but saving its definition failed: {exc}. "
+            f"Save it with `roboflow workflow update {workflow_url} --definition <file>`."
+        ) from exc
 
 
 def update_workflow(api_key, workspace_url, *, workflow_id, workflow_name, workflow_url, config):

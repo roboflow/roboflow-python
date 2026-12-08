@@ -7,6 +7,24 @@ from unittest.mock import MagicMock, patch
 from roboflow.adapters.rfapi import _normalize_workflow_config
 
 
+def _long_workflow_definition():
+    """A definition with a Custom Python block, about 30 KB like a real one."""
+    run_code = "def run(self, image):\n" + "".join(f"    total = {i}  # tally step {i}\n" for i in range(1000))
+    return {
+        "version": "1.0",
+        "inputs": [{"type": "WorkflowImage", "name": "image"}],
+        "dynamic_blocks_definitions": [
+            {
+                "type": "DynamicBlockDefinition",
+                "manifest": {"type": "ManifestDescription", "block_type": "OrderCheck", "inputs": {}, "outputs": {}},
+                "code": {"type": "PythonCode", "run_function_code": run_code},
+            }
+        ],
+        "steps": [{"type": "OrderCheck", "name": "order_check", "image": "$inputs.image"}],
+        "outputs": [],
+    }
+
+
 class TestListBatches(unittest.TestCase):
     @patch("roboflow.util.http.requests.get")
     def test_success(self, mock_get):
@@ -388,6 +406,72 @@ class TestCreateWorkflow(unittest.TestCase):
         create_workflow("key", "ws", name="WF", config={"a": 1})
         sent_config = _json.loads(mock_post.call_args[1]["params"]["config"])
         self.assertEqual(sent_config, {"a": 1})
+
+    @patch("roboflow.util.http.requests.post")
+    def test_short_config_is_sent_in_one_request(self, mock_post):
+        from roboflow.adapters.rfapi import create_workflow
+
+        mock_post.return_value = MagicMock(status_code=201, json=lambda: {"workflow": {"url": "wf"}})
+        bare = {"version": "1.0", "inputs": [], "steps": [], "outputs": []}
+        create_workflow("key", "ws", name="WF", config=bare)
+        mock_post.assert_called_once()
+
+    @patch("roboflow.util.http.requests.post")
+    def test_long_config_is_saved_through_update_workflow(self, mock_post):
+        """createWorkflow takes its fields in the query string, where a long
+        definition makes the URL too long. The workflow is created with an
+        empty config, and updateWorkflow sends the definition in the body."""
+        from roboflow.adapters.rfapi import create_workflow
+
+        created = {"workflow": {"id": "wf-id", "name": "Big WF", "url": "big-wf"}}
+        mock_post.side_effect = [
+            MagicMock(status_code=201, json=lambda: created),
+            MagicMock(status_code=200, json=lambda: {"status": "ok"}),
+        ]
+        result = create_workflow("key", "ws", name="Big WF", config=_long_workflow_definition())
+
+        self.assertEqual(result, created)
+        create_call, update_call = mock_post.call_args_list
+        self.assertIn("/ws/createWorkflow", create_call[0][0])
+        self.assertEqual(create_call[1]["params"]["config"], "{}")
+        self.assertIn("/ws/updateWorkflow", update_call[0][0])
+        payload = update_call[1]["json"]
+        self.assertEqual(payload["id"], "wf-id")
+        self.assertEqual(payload["name"], "Big WF")
+        self.assertEqual(payload["url"], "big-wf")
+        self.assertEqual(json.loads(payload["config"]), {"specification": _long_workflow_definition()})
+
+    @patch("roboflow.util.http.requests.get")
+    @patch("roboflow.util.http.requests.post")
+    def test_long_config_looks_up_the_new_workflow_id(self, mock_post, mock_get):
+        from roboflow.adapters.rfapi import create_workflow
+
+        mock_post.side_effect = [
+            MagicMock(status_code=201, json=lambda: {"workflow": {"url": "big-wf"}}),
+            MagicMock(status_code=200, json=lambda: {"status": "ok"}),
+        ]
+        mock_get.return_value = MagicMock(
+            status_code=200, json=lambda: {"workflow": {"id": "wf-id", "name": "Big WF", "url": "big-wf"}}
+        )
+        create_workflow("key", "ws", name="Big WF", config=_long_workflow_definition())
+
+        self.assertIn("/ws/workflows/big-wf", mock_get.call_args[0][0])
+        self.assertEqual(mock_post.call_args_list[1][1]["json"]["id"], "wf-id")
+
+    @patch("roboflow.util.http.requests.post")
+    def test_long_config_save_failure_names_the_created_workflow(self, mock_post):
+        from roboflow.adapters.rfapi import RoboflowError, create_workflow
+
+        mock_post.side_effect = [
+            MagicMock(status_code=201, json=lambda: {"workflow": {"id": "wf-id", "name": "Big WF", "url": "big-wf"}}),
+            MagicMock(status_code=500, text="Server error"),
+        ]
+        with self.assertRaises(RoboflowError) as ctx:
+            create_workflow("key", "ws", name="Big WF", config=_long_workflow_definition())
+        message = str(ctx.exception)
+        self.assertIn("Created workflow 'big-wf'", message)
+        self.assertIn("Server error", message)
+        self.assertIn("roboflow workflow update big-wf --definition", message)
 
 
 class TestNormalizeWorkflowConfig(unittest.TestCase):
