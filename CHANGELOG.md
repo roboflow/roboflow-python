@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- `roboflow workflow create --definition` and `Workspace.create_workflow()`
+  work with long definitions, such as ones with Custom Python blocks. The API
+  reads `createWorkflow`'s fields from the URL, which a long definition made
+  too long to accept. When the query string would pass 2,048 characters, the
+  workflow is now created with an empty config and the definition saved with
+  `updateWorkflow`, which reads it from the request body.
+
 ## 1.7.5
 
 ### Added

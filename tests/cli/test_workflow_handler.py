@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from argparse import Namespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
@@ -192,6 +192,40 @@ class TestWorkflowCreate(unittest.TestCase):
             mock_create.assert_called_once_with(
                 "test-key", "test-ws", name="New WF", config=json.dumps(defn), template="{}"
             )
+        finally:
+            os.unlink(tmp_path)
+
+    @patch("roboflow.util.http.requests.post")
+    @patch("roboflow.config.load_roboflow_api_key", return_value="test-key")
+    def test_create_workflow_with_long_definition(self, _mock_key, mock_post):
+        """A definition with Custom Python blocks is too long for the
+        createWorkflow URL, so it's saved with an update after the create."""
+        from roboflow.cli.handlers.workflow import _create_workflow
+
+        mock_post.side_effect = [
+            MagicMock(status_code=201, json=lambda: {"workflow": {"id": "wf-id", "name": "Big WF", "url": "big-wf"}}),
+            MagicMock(status_code=200, json=lambda: {"status": "ok"}),
+        ]
+        defn = {
+            "version": "1.0",
+            "inputs": [],
+            "steps": [{"type": "OrderCheck", "name": "order_check"}],
+            "outputs": [],
+            "dynamic_blocks_definitions": [{"code": {"run_function_code": "x = 1\n" * 5000}}],
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+            json.dump(defn, f)
+            f.flush()
+            tmp_path = f.name
+
+        try:
+            args = _make_args(name="Big WF", definition=tmp_path, description=None)
+            with patch("builtins.print") as mock_print:
+                _create_workflow(args)
+            create_call, update_call = mock_post.call_args_list
+            self.assertEqual(create_call[1]["params"]["config"], "{}")
+            self.assertEqual(json.loads(update_call[1]["json"]["config"]), {"specification": defn})
+            self.assertIn("Created workflow", mock_print.call_args[0][0])
         finally:
             os.unlink(tmp_path)
 
