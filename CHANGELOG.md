@@ -11,7 +11,8 @@ All notable changes to this project will be documented in this file.
   reads `createWorkflow`'s fields from the URL, which a long definition made
   too long to accept. When the query string would pass 2,048 characters, the
   workflow is now created with an empty config and the definition saved with
-  `updateWorkflow`, which reads it from the request body.
+  `updateWorkflow`, which reads it from the request body
+  ([#605](https://github.com/roboflow/roboflow-python/pull/605)).
 
 ## 1.7.5
 
