@@ -10,7 +10,9 @@ from roboflow.config import (
     OBJECT_DETECTION_MODEL,
     SEMANTIC_SEGMENTATION_MODEL,
 )
-from roboflow.util.prediction import Prediction
+from roboflow.core.training import TrainedModel
+from roboflow.models.object_detection import ObjectDetectionModel
+from roboflow.util.prediction import Prediction, PredictionGroup
 
 IMAGE_PATH = "tests/images/rabbit.JPG"
 BOX = {"x": 300.5, "y": 200.5, "width": 120.0, "height": 90.0, "class": "rabbit", "confidence": 0.91}
@@ -83,6 +85,67 @@ class TestPredictionSave(unittest.TestCase):
 
         urlopen.assert_called_once()
         self.assertEqual(image.shape, (992, 1024, 3))
+
+
+class TestPredictionGroupArraySave(unittest.TestCase):
+    @mock.patch("roboflow.util.http.post")
+    def test_predict_then_save_matches_the_same_file_for_rgb_and_opencv_inputs(self, post):
+        import cv2
+        import numpy as np
+
+        rgb = np.empty((80, 96, 3), dtype=np.uint8)
+        rgb[:, :48] = (212, 31, 57)
+        rgb[:, 48:] = (14, 91, 203)
+        expected_bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        trained = TrainedModel("key", "ws", "proj", "ws/model", model_type="yolov11")
+        legacy = ObjectDetectionModel("key", "ws/proj/1", version="1")
+        box = dict(BOX, x=36, y=40, width=24, height=20)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "source.png")
+            self.assertTrue(cv2.imwrite(path, expected_bgr))
+            for client, source in ((trained, rgb), (legacy, rgb[..., ::-1])):
+                original = source.copy()
+                source.setflags(write=False)
+                for count in (0, 1):
+                    with self.subTest(client=type(client).__name__, count=count):
+                        post.return_value.json.side_effect = lambda: {"predictions": [box.copy() for _ in range(count)]}
+                        reference = str(Path(directory) / "reference.png")
+                        client.predict(path).save(reference)
+                        group = client.predict(source)
+                        self.assertIs(group.base_image_path, source)
+                        for index in range(2):
+                            target = str(Path(directory) / f"array-{index}.png")
+                            group.save(target)
+                            rendered = cv2.imread(target)
+                            np.testing.assert_array_equal(rendered, cv2.imread(reference))
+                            np.testing.assert_array_equal(rendered[-1], expected_bgr[-1])
+                            if count:
+                                self.assertTupleEqual(tuple(rendered[30, 24]), (255, 0, 0))
+                        np.testing.assert_array_equal(source, original)
+
+    def test_normalizes_supported_array_inputs_for_annotation(self):
+        import cv2
+        import numpy as np
+
+        gray = np.full((8, 16), 84, np.uint8)
+        with tempfile.TemporaryDirectory() as directory:
+            for source, is_bgr, expected in (
+                (gray, False, (84, 84, 84)),
+                (gray[..., None], True, (84, 84, 84)),
+                (np.full((8, 16, 3), (True, True, False), np.bool_), True, (255, 255, 0)),
+                (np.full((8, 16, 3), (-5.0, 52.6, 280.0), np.float32), True, (0, 53, 255)),
+                (np.full((8, 16), 512, np.uint16), True, (255, 255, 255)),
+                (np.full((8, 16, 4), (193, 48, 20, 0), np.uint8), False, (20, 48, 193)),
+                (np.full((8, 16, 4), (20, 48, 193, 0), np.uint8), True, (20, 48, 193)),
+            ):
+                with self.subTest(shape=source.shape, dtype=source.dtype, is_bgr=is_bgr):
+                    group = PredictionGroup({}, source, numpy_image_is_bgr=is_bgr)
+                    target = str(Path(directory) / "array.png")
+                    group.save(target)
+                    image = cv2.imread(target, cv2.IMREAD_UNCHANGED)
+                    self.assertEqual(image.shape, (8, 16, 3))
+                    self.assertTrue(np.all(image == expected))
 
 
 if __name__ == "__main__":

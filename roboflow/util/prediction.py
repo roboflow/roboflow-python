@@ -266,14 +266,16 @@ class Prediction:
 
 
 class PredictionGroup:
-    def __init__(self, image_dims, image_path, *args):
+    def __init__(self, image_dims, image_path, *args, numpy_image_is_bgr=False):
         """
         :param args: The prediction(s) to be added to the prediction group
+        :param numpy_image_is_bgr: Use OpenCV channel order for array inputs. Defaults to RGB.
         """
         # List of predictions (core of the PredictionGroup)
         self.predictions = []
         # Base image path (path of image of first prediction in prediction group)
         self.base_image_path = image_path
+        self._numpy_image_is_bgr = numpy_image_is_bgr
         # Base prediction type
         # (prediction type of image of first prediction in prediction group)
         self.base_prediction_type = ""
@@ -328,6 +330,22 @@ class PredictionGroup:
         import cv2
         import numpy as np
 
+        if isinstance(self.base_image_path, np.ndarray):
+            frame = self.base_image_path
+            if self._numpy_image_is_bgr:
+                # Legacy object detection encodes OpenCV frames as 8-bit JPEG.
+                if frame.dtype == np.bool_:
+                    frame = frame.astype(np.uint8) * 255
+                elif frame.dtype != np.uint8:
+                    frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+                if frame.ndim == 2 or frame.shape[2] == 1:
+                    return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                return frame[..., :3].copy()
+
+            # The shared inference client interprets its arrays with Pillow.
+            rgb = np.asarray(Image.fromarray(frame).convert("RGB"))
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
         # Check if it is a hosted image and open image as needed
         if "http://" in self.base_image_path or "https://" in self.base_image_path:
             req = urllib.request.urlopen(
@@ -341,6 +359,7 @@ class PredictionGroup:
         return cv2.imread(self.base_image_path)
 
     def save(self, output_path="predictions.jpg", stroke=2):
+        """Save annotations over the source image, leaving input NumPy frames intact."""
         import cv2
         import numpy as np
 
@@ -499,7 +518,9 @@ class PredictionGroup:
         return prediction_group_json
 
     @staticmethod
-    def create_prediction_group(json_response, image_path, prediction_type, image_dims, colors=None):
+    def create_prediction_group(
+        json_response, image_path, prediction_type, image_dims, colors=None, *, numpy_image_is_bgr=False
+    ):
         """
         Method to create a prediction group based on the JSON Response
 
@@ -508,6 +529,7 @@ class PredictionGroup:
         :param model:
         :param image_path:
         :param image_dims:
+        :param numpy_image_is_bgr: Whether the model encoded an array in OpenCV channel order.
         :return:
         """  # noqa: E501 // docs
 
@@ -531,4 +553,4 @@ class PredictionGroup:
             prediction_list.append(prediction)
 
         # Seperate list and return as a prediction group
-        return PredictionGroup(image_dims, image_path, *prediction_list)
+        return PredictionGroup(image_dims, image_path, *prediction_list, numpy_image_is_bgr=numpy_image_is_bgr)
