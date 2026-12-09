@@ -38,9 +38,9 @@ def create(
         typer.Option("--all", help="Explicitly run on the entire Asset Library"),
     ] = False,
     machine: Annotated[
-        BatchMachine,
-        typer.Option(help="Execution machine; defaults to the product UI default"),
-    ] = BatchMachine.CPU,
+        Optional[BatchMachine],
+        typer.Option(help="Execution machine; omit to use the server default, which can pick GPU for the Workflow"),
+    ] = None,
     name: Annotated[Optional[str], typer.Option(help="Optional user-facing job name")] = None,
     request_id: Annotated[
         Optional[str],
@@ -54,7 +54,7 @@ def create(
         image_ids=image_ids,
         query=query,
         all_images=all_images,
-        machine=machine.value,
+        machine=machine.value if machine is not None else None,
         name=name,
         request_id=request_id,
     )
