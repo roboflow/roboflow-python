@@ -2101,8 +2101,8 @@ def create_asset_library_batch_job(
 ):
     """Queue a published Workflow over an exact Asset Library selection.
 
-    Without ``machine_type`` Roboflow chooses the hardware: GPU for Workflows with GPU-class
-    models (e.g. SAM, local VLMs, action recognition), CPU otherwise.
+    Without ``machine_type`` the server default applies. Where the server supports Auto
+    hardware, it picks GPU for Workflows with GPU-class models and CPU otherwise.
     """
     payload = {
         "workflowId": workflow_id,

@@ -39,7 +39,7 @@ def create(
     ] = False,
     machine: Annotated[
         Optional[BatchMachine],
-        typer.Option(help="Execution machine; omit to let Roboflow choose CPU or GPU for the Workflow"),
+        typer.Option(help="Execution machine; omit to use the server default, which can pick GPU for the Workflow"),
     ] = None,
     name: Annotated[Optional[str], typer.Option(help="Optional user-facing job name")] = None,
     request_id: Annotated[

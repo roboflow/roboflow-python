@@ -102,8 +102,8 @@ roboflow infer photo.jpg -m my-project/3
 ### Batch Process Asset Library images
 
 ```bash
-# Exact reviewed selection. Without --machine, Roboflow picks GPU for Workflows
-# with GPU-class models (SAM, local VLMs, action recognition) and CPU otherwise:
+# Exact reviewed selection. Without --machine, the server default applies: where
+# Auto hardware is available, GPU-class Workflows (ex: SAM) run on GPU, others on CPU:
 roboflow batch create --workflow inspect-defects --image-ids img_1,img_2
 
 # Or force a machine type:

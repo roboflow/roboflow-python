@@ -8,10 +8,11 @@ All notable changes to this project will be documented in this file.
 
 - `roboflow batch create` without `--machine`, and
   `rfapi.create_asset_library_batch_job()` without `machine_type`, no longer
-  send `machineType: "cpu"`. Roboflow then chooses the hardware: GPU for
-  Workflows with GPU-class models (ex: SAM, local VLMs, action recognition),
-  CPU otherwise. Pass `--machine cpu` to keep CPU, and to retry a launch made
-  with an older version under the same `--request-id`
+  send `machineType: "cpu"`, so the server default applies. Where the server
+  has Auto hardware, Workflows with GPU-class models (ex: SAM, local VLMs,
+  action recognition) run, and use credits, on GPU; others stay on CPU. Pass
+  `--machine cpu` to keep CPU, and to retry a launch made with an older
+  version under the same `--request-id`
   ([#609](https://github.com/roboflow/roboflow-python/pull/609)).
 
 ## 1.7.5
