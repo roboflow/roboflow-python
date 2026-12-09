@@ -4,7 +4,8 @@ import os
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from roboflow.core.workspace import Workspace, _zip_directory
 
@@ -16,6 +17,78 @@ def _make_workspace():
         default_workspace="test-ws",
         model_format="yolov8",
     )
+
+
+class TestTwoStage(unittest.TestCase):
+    def setUp(self):
+        from PIL import Image
+
+        self.workspace = _make_workspace()
+        self.detector = Mock(type="object-detection")
+        self.classifier = Mock(type="classification")
+        projects = {"detector": self.detector, "classifier": self.classifier}
+        lookup = patch.object(self.workspace, "project", side_effect=projects.__getitem__)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+        self.detect = self.detector.version.return_value.model.predict
+        self.classify = self.classifier.version.return_value.model.predict
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.source = os.path.join(folder.name, "source.png")
+        image = Image.new("RGB", (6, 4))
+        image.putdata([(x, y, 127) for y in range(4) for x in range(6)])
+        image.save(self.source)
+
+    def run_two_stage(self):
+        return self.workspace.two_stage(self.source, "detector", 1, "classifier", 2)
+
+    def test_classifies_each_crop_in_detection_order(self):
+        from PIL import Image
+
+        from roboflow.config import CLASSIFICATION_MODEL
+        from roboflow.util.prediction import PredictionGroup
+
+        self.detect.return_value = [
+            {"x": 5, "y": 2, "width": 2, "height": 4},
+            {"x": 2, "y": 1, "width": 1, "height": 1},
+            {"x": 2, "y": 2, "width": 3, "height": 2},
+        ]
+        seen = []
+
+        def classify_crop(filename):
+            with Image.open(filename) as crop:
+                seen.append((crop.size, crop.getpixel((0, 0))))
+                return PredictionGroup.create_prediction_group(
+                    {"top": str(len(seen)), "confidence": 0.9}, filename, CLASSIFICATION_MODEL, crop.size
+                )
+
+        self.classify.side_effect = classify_crop
+        predictions = self.run_two_stage()
+        self.assertEqual([p["top"] for p in predictions], ["1", "2", "3"])
+        self.assertEqual(seen, [((2, 4), (4, 0, 127)), ((1, 1), (2, 1, 127)), ((3, 2), (1, 1, 127))])
+        self.detect.assert_called_once_with(self.source)
+        self.assertEqual(self.classify.call_count, 3)
+        for call in self.classify.call_args_list:
+            self.assertFalse(Path(call.args[0]).exists())
+
+    def test_no_detections(self):
+        self.detect.return_value = []
+        self.assertEqual(self.run_two_stage(), [])
+        self.detect.assert_called_once_with(self.source)
+        self.classify.assert_not_called()
+
+    def test_classification_failure_cleans_up_crop(self):
+        self.detect.return_value = [{"x": 1, "y": 1, "width": 2, "height": 2}]
+        self.classify.side_effect = RuntimeError("classification failed")
+        with self.assertRaisesRegex(RuntimeError, "classification failed"):
+            self.run_two_stage()
+        self.assertFalse(Path(self.classify.call_args.args[0]).exists())
+
+    def test_unsupported_second_stage(self):
+        self.classifier.type = "object-detection"
+        self.detect.return_value = [{"x": 1, "y": 1, "width": 2, "height": 2}]
+        self.assertEqual(self.run_two_stage(), [])
+        self.classify.assert_not_called()
 
 
 class TestZipDirectory(unittest.TestCase):
