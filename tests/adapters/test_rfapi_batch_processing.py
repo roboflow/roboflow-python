@@ -35,7 +35,24 @@ class TestBatchProcessingAdapter(unittest.TestCase):
             f"{rfapi.API_URL}/batch-processing/v1/external/workspace-1/asset-library/jobs",
         )
         self.assertEqual(kwargs["json"]["idempotencyKey"], "request-123")
+        # Omitted lets the server choose CPU or GPU for the Workflow.
+        self.assertNotIn("machineType", kwargs["json"])
         self.assertEqual(kwargs["timeout"], rfapi.BATCH_PROCESSING_REQUEST_TIMEOUT)
+
+    @patch("roboflow.util.http.requests.post")
+    def test_create_sends_an_explicit_machine_type(self, mock_post) -> None:
+        mock_post.return_value = Mock(status_code=202)
+
+        rfapi.create_asset_library_batch_job(
+            "private-key",
+            "workspace-1",
+            workflow_id="workflow-1",
+            idempotency_key="request-123",
+            image_ids=["image-1"],
+            machine_type="cpu",
+        )
+
+        self.assertEqual(mock_post.call_args.kwargs["json"]["machineType"], "cpu")
 
     @patch("roboflow.util.http.requests.get")
     def test_list_uses_canonical_jobs_endpoint(self, mock_get) -> None:

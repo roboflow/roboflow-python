@@ -102,8 +102,12 @@ roboflow infer photo.jpg -m my-project/3
 ### Batch Process Asset Library images
 
 ```bash
-# Exact reviewed selection (CPU is the product default):
+# Exact reviewed selection. Without --machine, Roboflow picks GPU for Workflows
+# with GPU-class models (SAM, local VLMs, action recognition) and CPU otherwise:
 roboflow batch create --workflow inspect-defects --image-ids img_1,img_2
+
+# Or force a machine type:
+roboflow batch create --workflow inspect-defects --image-ids img_1,img_2 --machine cpu
 
 # Or every current match for a structured RoboQL filter:
 roboflow batch create --workflow inspect-defects --query "tag:night-shift"

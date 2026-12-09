@@ -2096,15 +2096,20 @@ def create_asset_library_batch_job(
     idempotency_key,
     image_ids=None,
     query=None,
-    machine_type="cpu",
+    machine_type=None,
     display_name=None,
 ):
-    """Queue a published Workflow over an exact Asset Library selection."""
+    """Queue a published Workflow over an exact Asset Library selection.
+
+    Without ``machine_type`` Roboflow chooses the hardware: GPU for Workflows with GPU-class
+    models (e.g. SAM, local VLMs, action recognition), CPU otherwise.
+    """
     payload = {
         "workflowId": workflow_id,
         "idempotencyKey": idempotency_key,
-        "machineType": machine_type,
     }
+    if machine_type is not None:
+        payload["machineType"] = machine_type
     if image_ids is not None:
         payload["imageIds"] = image_ids
     if query is not None:

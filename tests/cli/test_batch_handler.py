@@ -68,9 +68,21 @@ class TestBatchCreate(unittest.TestCase):
             idempotency_key="request-123",
             image_ids=["image-1", "image-2"],
             query=None,
-            machine_type="cpu",
+            machine_type=None,
             display_name=None,
         )
+
+    @patch("roboflow.adapters.rfapi.create_asset_library_batch_job")
+    def test_create_forwards_an_explicit_machine(self, mock_create) -> None:
+        mock_create.return_value = {"taskId": "task-1", "jobId": "al-123", "displayName": "Job"}
+
+        result = runner.invoke(
+            app,
+            [*BASE, "batch", "create", "--workflow", "workflow-1", "--all", "--machine", "gpu"],
+        )
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(mock_create.call_args.kwargs["machine_type"], "gpu")
 
     @patch("roboflow.adapters.rfapi.create_asset_library_batch_job")
     def test_all_is_explicit_empty_query_not_an_omitted_selection(self, mock_create) -> None:
