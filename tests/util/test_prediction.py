@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -10,10 +11,41 @@ from roboflow.config import (
     OBJECT_DETECTION_MODEL,
     SEMANTIC_SEGMENTATION_MODEL,
 )
-from roboflow.util.prediction import Prediction
+from roboflow.util.prediction import Prediction, PredictionGroup
 
 IMAGE_PATH = "tests/images/rabbit.JPG"
 BOX = {"x": 300.5, "y": 200.5, "width": 120.0, "height": 90.0, "class": "rabbit", "confidence": 0.91}
+
+
+class TestPredictionJson(unittest.TestCase):
+    def test_in_memory_frame_has_no_json_path(self):
+        import numpy as np
+
+        frame = np.arange(36, dtype=np.uint8).reshape(3, 4, 3)
+        original = frame.copy()
+        dims = {"width": "4", "height": "3"}
+        group = PredictionGroup.create_prediction_group(
+            {"predictions": [dict(BOX), dict(BOX, x=2)]}, frame, OBJECT_DETECTION_MODEL, dims
+        )
+        expected = [dict(BOX, x=x, image_path=None, prediction_type=OBJECT_DETECTION_MODEL) for x in (BOX["x"], 2)]
+
+        self.assertEqual(json.loads(json.dumps(group.json())), {"predictions": expected, "image": dims})
+        self.assertEqual(str(group), "".join(json.dumps(row, indent=2) + "\n\n" for row in expected))
+        for prediction, row in zip(group, expected):
+            self.assertEqual(json.loads(json.dumps(prediction.json())), row)
+            self.assertEqual(json.loads(str(prediction)), row)
+            self.assertEqual(json.loads(repr(prediction)), row)
+            self.assertIs(prediction.image_path, frame)
+            self.assertIs(prediction["image_path"], frame)
+        self.assertIs(group.base_image_path, frame)
+        np.testing.assert_array_equal(frame, original)
+
+    def test_file_paths_and_urls_remain_strings(self):
+        for source in (IMAGE_PATH, "https://example.com/image.jpg"):
+            with self.subTest(source=source):
+                prediction = Prediction(dict(BOX), source)
+                self.assertEqual(json.loads(str(prediction))["image_path"], source)
+                self.assertEqual(prediction.json()["image_path"], source)
 
 
 class TestPredictionSave(unittest.TestCase):
