@@ -54,7 +54,7 @@ def create(
         image_ids=image_ids,
         query=query,
         all_images=all_images,
-        machine=machine.value if machine else None,
+        machine=machine.value if machine is not None else None,
         name=name,
         request_id=request_id,
     )
