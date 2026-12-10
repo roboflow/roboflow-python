@@ -2,6 +2,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from os.path import abspath, dirname
@@ -226,6 +228,51 @@ class TestFolderParser(unittest.TestCase):
             self.assertEqual(len(ann_data["images"]), 1, "Should have one image reference")
             self.assertEqual(len(ann_data["annotations"]), 1, "Should have one annotation")
             self.assertEqual(ann_data["annotations"][0]["bbox"], [10, 20, 100, 200])
+
+    def test_reads_non_ascii_class_names_as_utf8_whatever_the_locale(self):
+        """UTF-8 COCO categories and data.yaml names survive a non-UTF-8 locale (cp1252 on Windows)."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, "train"))
+            open(os.path.join(tmpdir, "train", "a.jpg"), "wb").close()
+            coco = {
+                "info": {},
+                "licenses": [],
+                "categories": [{"id": 0, "name": "café"}, {"id": 1, "name": "loďka"}],
+                "images": [{"id": 1, "file_name": "a.jpg", "width": 10, "height": 10}],
+                "annotations": [{"id": 1, "image_id": 1, "category_id": 0, "bbox": [1, 1, 2, 2]}],
+            }
+            with open(os.path.join(tmpdir, "train", "_annotations.coco.json"), "w", encoding="utf-8") as f:
+                json.dump(coco, f, ensure_ascii=False)
+            with open(os.path.join(tmpdir, "data.yaml"), "w", encoding="utf-8") as f:
+                f.write("names: ['café', 'loďka']\n")
+
+            # parse in a child with UTF-8 mode off, so open() falls back to the locale encoding
+            # the way it does on a default Windows install (CI sets PYTHONUTF8=1, which hides it)
+            script = (
+                "import json, sys\n"
+                "from roboflow.util.folderparser import parsefolder\n"
+                "from roboflow.util.image_utils import load_labelmap\n"
+                "parsed = parsefolder(sys.argv[1])\n"
+                "coco = json.loads(parsed['images'][0]['annotationfile']['rawText'])\n"
+                "names = [c['name'] for c in coco['categories']]\n"
+                "labelmap = load_labelmap(sys.argv[1] + '/data.yaml')\n"
+                "print(json.dumps({'coco': names, 'yaml': [labelmap[0], labelmap[1]]}))\n"
+            )
+            env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "LC_ALL", "LANG")}
+            env.update({"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"})
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8=0", "-c", script, tmpdir],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                json.loads(result.stdout.splitlines()[-1]),
+                {"coco": ["café", "loďka"], "yaml": ["café", "loďka"]},
+            )
 
 
 def _assertJsonMatchesFile(actual, filename):

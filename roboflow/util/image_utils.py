@@ -107,7 +107,7 @@ def file2jpeg(image_path):
 
 def load_labelmap(f):
     if f.lower().endswith(".yaml") or f.lower().endswith(".yml"):
-        with open(f) as file:
+        with open(f, encoding="utf-8") as file:
             data = yaml.safe_load(file)
             names = data.get("names", [])
             if isinstance(names, dict):
@@ -115,6 +115,6 @@ def load_labelmap(f):
             else:
                 return {i: name for i, name in enumerate(names)}
     else:
-        with open(f) as file:
+        with open(f, encoding="utf-8") as file:
             lines = [line for line in file.readlines() if line.strip()]
         return {i: line.strip() for i, line in enumerate(lines)}

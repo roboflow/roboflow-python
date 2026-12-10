@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- Folder uploads, `Project.upload()` and `roboflow image annotate` read
+  annotation files and labelmaps (COCO, CreateML, CSV, JSONL, VOC, `data.yaml`)
+  as UTF-8 instead of the locale encoding. On Windows a class name like
+  `café` was uploaded as `cafÃ©`, and some characters (ex: `ď`) failed the
+  whole upload with `UnicodeDecodeError`.
+
 ## 1.7.5
 
 ### Added
