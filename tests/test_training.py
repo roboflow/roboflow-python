@@ -2,6 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
+
+import requests
+import responses
 
 from roboflow.config import (
     CLASSIFICATION_MODEL,
@@ -16,9 +20,66 @@ from roboflow.models.instance_segmentation import InstanceSegmentationModel
 from roboflow.models.keypoint_detection import KeypointDetectionModel
 from roboflow.models.object_detection import ObjectDetectionModel
 from roboflow.models.semantic_segmentation import SemanticSegmentationModel
+from roboflow.util.prediction import PredictionGroup
 
 
 class TestTrainedModelPredict(unittest.TestCase):
+    @responses.activate
+    def test_image_format_returns_server_jpeg(self):
+        import numpy as np
+
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+
+        for source, content_type in (
+            ("tests/images/rabbit.JPG", "image/jpeg"),
+            (np.zeros((8, 12, 3), dtype=np.uint8), "Image/JPEG; charset=binary"),
+        ):
+            with self.subTest(content_type=content_type):
+                responses.add(responses.POST, endpoint, body=jpeg, content_type=content_type)
+                result = model.predict(source, format="image")
+
+                self.assertEqual(result, jpeg)
+                query = parse_qs(urlsplit(responses.calls[-1].request.url).query)
+                self.assertEqual(query["format"], ["image"])
+
+        self.assertEqual(len(responses.calls), 2)
+
+    @responses.activate
+    def test_json_responses_still_return_prediction_groups(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        responses.add(responses.POST, endpoint, json={"predictions": []})
+
+        for options in ({}, {"format": "image"}):
+            with self.subTest(options=options):
+                result = model.predict("tests/images/rabbit.JPG", **options)
+
+                self.assertIsInstance(result, PredictionGroup)
+                self.assertEqual(result.json()["predictions"], [])
+
+    @responses.activate
+    def test_unrequested_jpeg_does_not_change_default_return_type(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        responses.add(responses.POST, endpoint, body=jpeg, content_type="image/jpeg")
+
+        with self.assertRaises(ValueError):
+            model.predict("tests/images/rabbit.JPG")
+
+    @responses.activate
+    def test_image_response_still_raises_for_http_errors(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        responses.add(responses.POST, endpoint, status=503, content_type="image/jpeg")
+
+        with self.assertRaises(requests.HTTPError) as error:
+            model.predict("tests/images/rabbit.JPG", format="image")
+
+        self.assertEqual(error.exception.response.status_code, 503)
+
     def test_predict_routes_through_shared_inference_model_with_task_prediction_type(self):
         cases = [
             ("yolov11", OBJECT_DETECTION_MODEL, "https://serverless.roboflow.com/ws/model-slug"),
