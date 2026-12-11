@@ -112,7 +112,8 @@ class InferenceModel:
             **kwargs: Any additional kwargs will be turned into querystring params
 
         Returns:
-            PredictionGroup Object
+            A PredictionGroup for JSON responses, or the original JPEG bytes
+            when requesting format="image" and the server returns image/jpeg.
 
         Raises:
             Exception: Image path is not valid
@@ -136,6 +137,11 @@ class InferenceModel:
         url = f"{self.api_url}?{urllib.parse.urlencode(params)}"  # type: ignore[attr-defined]
         response = http.post(url, **request_kwargs)
         response.raise_for_status()
+
+        if params.get("format") == "image":
+            media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if media_type == "image/jpeg":
+                return response.content
 
         return PredictionGroup.create_prediction_group(
             response.json(),
