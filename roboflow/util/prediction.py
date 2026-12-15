@@ -18,14 +18,27 @@ from roboflow.util import http
 from roboflow.util.image_utils import mask_image, validate_image_path
 
 
-def plot_image(image_path):
-    """
-    Helper method to plot image
-
-    :param image_path: path of image to be plotted (can be hosted or local)
-    :return:
-    """
+def plot_image(image_path, *, numpy_image_is_bgr=False):
+    """Plot a local image, a hosted image, or a NumPy frame."""
     import matplotlib.pyplot as plt
+    import numpy as np
+
+    if isinstance(image_path, np.ndarray):
+        frame = image_path
+        if numpy_image_is_bgr:
+            # The legacy OpenCV encoder sends an 8-bit JPEG and drops alpha.
+            if frame.dtype == np.bool_:
+                frame = frame.astype(np.uint8) * 255
+            elif frame.dtype != np.uint8:
+                frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+            if frame.ndim == 3:
+                frame = frame[..., 0] if frame.shape[2] == 1 else frame[..., 2::-1]
+        img = Image.fromarray(frame)
+        if frame.ndim == 2:
+            img = img.convert("RGB")
+        figure, axes = plt.subplots()
+        axes.imshow(img)  # type: ignore[attr-defined]
+        return figure, axes
 
     validate_image_path(image_path)
     try:
@@ -98,12 +111,16 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
 
 
 class Prediction:
+    _numpy_image_is_bgr = False
+
     def __init__(
         self,
         json_prediction,
         image_path,
         prediction_type=OBJECT_DETECTION_MODEL,
         colors=None,
+        *,
+        numpy_image_is_bgr=False,
     ):
         """
         Generalized Prediction for both Object Detection and Classification Models
@@ -115,6 +132,7 @@ class Prediction:
         json_prediction["image_path"] = image_path
         json_prediction["prediction_type"] = prediction_type
         self.image_path = image_path
+        self._numpy_image_is_bgr = numpy_image_is_bgr
         self.json_prediction = json_prediction
 
         self.colors = {} if colors is None else colors
@@ -140,9 +158,7 @@ class Prediction:
     def plot(self, stroke=1):
         import matplotlib.pyplot as plt
 
-        # Exception to check if image path exists
-        validate_image_path(self["image_path"])
-        _, axes = plot_image(self["image_path"])
+        _, axes = plot_image(self["image_path"], numpy_image_is_bgr=self._numpy_image_is_bgr)
 
         plot_annotation(axes, self, stroke, colors=self.colors)
         plt.show()
@@ -266,14 +282,16 @@ class Prediction:
 
 
 class PredictionGroup:
-    def __init__(self, image_dims, image_path, *args):
+    def __init__(self, image_dims, image_path, *args, numpy_image_is_bgr=False):
         """
         :param args: The prediction(s) to be added to the prediction group
+        :param numpy_image_is_bgr: Use OpenCV channel order for array inputs. Defaults to RGB.
         """
         # List of predictions (core of the PredictionGroup)
         self.predictions = []
         # Base image path (path of image of first prediction in prediction group)
         self.base_image_path = image_path
+        self._numpy_image_is_bgr = numpy_image_is_bgr
         # Base prediction type
         # (prediction type of image of first prediction in prediction group)
         self.base_prediction_type = ""
@@ -317,8 +335,8 @@ class PredictionGroup:
         import matplotlib.pyplot as plt
 
         if len(self) > 0:
-            validate_image_path(self.base_image_path)
-            _, axes = plot_image(self.base_image_path)
+            use_bgr = getattr(self, "_numpy_image_is_bgr", False) or self[0]._numpy_image_is_bgr
+            _, axes = plot_image(self.base_image_path, numpy_image_is_bgr=use_bgr)
             for single_prediction in self:
                 plot_annotation(axes, single_prediction, stroke, colors=single_prediction.colors)
         # Show the plot to the user
@@ -499,7 +517,9 @@ class PredictionGroup:
         return prediction_group_json
 
     @staticmethod
-    def create_prediction_group(json_response, image_path, prediction_type, image_dims, colors=None):
+    def create_prediction_group(
+        json_response, image_path, prediction_type, image_dims, colors=None, *, numpy_image_is_bgr=False
+    ):
         """
         Method to create a prediction group based on the JSON Response
 
@@ -508,27 +528,22 @@ class PredictionGroup:
         :param model:
         :param image_path:
         :param image_dims:
+        :param numpy_image_is_bgr: Whether the model encoded an array in OpenCV channel order.
         :return:
         """  # noqa: E501 // docs
 
         colors = {} if colors is None else colors
-        prediction_list = []
-
         if prediction_type in [OBJECT_DETECTION_MODEL, INSTANCE_SEGMENTATION_MODEL, KEYPOINT_DETECTION_MODEL]:
-            for prediction in json_response["predictions"]:
-                prediction = Prediction(
-                    prediction,
-                    image_path,
-                    prediction_type=prediction_type,
-                    colors=colors,
-                )
-                prediction_list.append(prediction)
-        elif prediction_type == CLASSIFICATION_MODEL:
-            prediction = Prediction(json_response, image_path, prediction_type, colors=colors)
-            prediction_list.append(prediction)
-        elif prediction_type == SEMANTIC_SEGMENTATION_MODEL:
-            prediction = Prediction(json_response, image_path, prediction_type, colors=colors)
-            prediction_list.append(prediction)
+            rows = json_response["predictions"]
+        elif prediction_type in [CLASSIFICATION_MODEL, SEMANTIC_SEGMENTATION_MODEL]:
+            rows = [json_response]
+        else:
+            rows = []
+
+        prediction_list = [
+            Prediction(row, image_path, prediction_type, colors=colors, numpy_image_is_bgr=numpy_image_is_bgr)
+            for row in rows
+        ]
 
         # Seperate list and return as a prediction group
-        return PredictionGroup(image_dims, image_path, *prediction_list)
+        return PredictionGroup(image_dims, image_path, *prediction_list, numpy_image_is_bgr=numpy_image_is_bgr)
