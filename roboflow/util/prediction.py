@@ -97,6 +97,22 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
         axes.imshow(mask, alpha=alpha)
 
 
+def _write_image(output_path, image):
+    """Write an annotated image using OpenCV.
+
+    Args:
+        output_path: Destination filename.
+        image: Annotated image array.
+
+    Raises:
+        OSError: If OpenCV returns False instead of writing the image.
+    """
+    import cv2
+
+    if not cv2.imwrite(output_path, image):
+        raise OSError(f"Failed to write prediction image to {output_path}")
+
+
 class Prediction:
     def __init__(
         self,
@@ -154,6 +170,7 @@ class Prediction:
         :param output_path: filename to save the image as
         :param stroke: line width to use when drawing rectangles and polygons
         :param transparency: alpha transparency of masks for semantic overlays
+        :raises OSError: if OpenCV reports that the image could not be written
         """
         import cv2
         import numpy as np
@@ -242,7 +259,7 @@ class Prediction:
         elif self["prediction_type"] == SEMANTIC_SEGMENTATION_MODEL:
             image = mask_image(image, self["segmentation_mask"], transparency)
 
-        cv2.imwrite(output_path, image)
+        _write_image(output_path, image)
 
     def __str__(self) -> str:
         """
@@ -341,6 +358,10 @@ class PredictionGroup:
         return cv2.imread(self.base_image_path)
 
     def save(self, output_path="predictions.jpg", stroke=2):
+        """Save the annotated image.
+
+        :raises OSError: if OpenCV reports that the image could not be written
+        """
         import cv2
         import numpy as np
 
@@ -432,8 +453,7 @@ class PredictionGroup:
             elif self.base_prediction_type == SEMANTIC_SEGMENTATION_MODEL:
                 image = mask_image(image, prediction["segmentation_mask"])
 
-        # Write image path
-        cv2.imwrite(output_path, image)
+        _write_image(output_path, image)
 
     def __str__(self):
         """
