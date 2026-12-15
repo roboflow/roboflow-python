@@ -58,12 +58,11 @@ def mask_image(image, encoded_mask, transparency=60):
     np_data = np.frombuffer(base64.b64decode(encoded_mask), np.uint8)
     mask = cv2.imdecode(np_data, cv2.IMREAD_UNCHANGED)
 
-    # Fallback in case the API returns an incorrectly sized mask
-    # This should not happen in practice, but we saw it in testing
+    # Resize discrete class IDs without blending foreground into background.
     image_size = image.shape[1::-1]
     mask_size = mask.shape[1::-1]
     if mask_size != image_size:
-        mask = cv2.resize(mask, image_size)
+        mask = cv2.resize(mask, image_size, interpolation=cv2.INTER_NEAREST_EXACT)
 
     # Mask the original image
     masked = cv2.bitwise_and(image, image, mask=mask)
