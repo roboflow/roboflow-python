@@ -6,11 +6,14 @@ from unittest import mock
 
 from roboflow.config import (
     CLASSIFICATION_MODEL,
+    INSTANCE_SEGMENTATION_MODEL,
     KEYPOINT_DETECTION_MODEL,
     OBJECT_DETECTION_MODEL,
     SEMANTIC_SEGMENTATION_MODEL,
+    TYPE_KEYPOINT_DETECTION,
 )
-from roboflow.util.prediction import Prediction
+from roboflow.util.prediction import Prediction, PredictionGroup
+from tests.helpers import get_version
 
 IMAGE_PATH = "tests/images/rabbit.JPG"
 BOX = {"x": 300.5, "y": 200.5, "width": 120.0, "height": 90.0, "class": "rabbit", "confidence": 0.91}
@@ -41,6 +44,72 @@ class TestPredictionSave(unittest.TestCase):
         label = image[top + 1 : top + int(1.5 * text_height), left : left + text_width + 1]
         self.assertTrue(np.all(label[0, -1] == (255, 0, 0)))
         self.assertTrue(np.any(np.all(label == 255, axis=-1)))
+
+    @mock.patch("roboflow.util.http.post")
+    def test_project_colors_are_applied_per_detection(self, post):
+        colors = {"rabbit": "#eD412a", "fox": "#01ABCF"}
+        post.return_value.json.return_value = {
+            "predictions": [dict(BOX), {**BOX, "x": 500, "class": "fox"}, {**BOX, "x": 700, "class": "other"}]
+        }
+        version = get_version(colors=colors)
+        bundle = {"models": [{"modelId": "workspace/detector", "modelType": "yolov11"}]}
+        with (
+            mock.patch("roboflow.adapters.rfapi.list_trainings_for_version", return_value=[{"trainingId": "run"}]),
+            mock.patch("roboflow.adapters.rfapi.get_training", return_value=bundle),
+        ):
+            group = version.models()[0].predict(IMAGE_PATH)
+        self.assertNotIn("colors", post.call_args.args[0])
+
+        # Sample each left edge away from the label. OpenCV returns BGR.
+        with self.subTest("group"):
+            image = self._save(group)
+            self.assertEqual(tuple(image[200, 240]), (42, 65, 237))
+            self.assertEqual(tuple(image[200, 440]), (207, 171, 1))
+            self.assertEqual(tuple(image[200, 640]), (255, 0, 0))
+        with self.subTest("single"):
+            self.assertEqual(tuple(self._save(group[0])[200, 240]), (42, 65, 237))
+        self.assertEqual(colors["rabbit"], "#eD412a")
+
+    @mock.patch("roboflow.util.http.post")
+    def test_legacy_keypoint_model_keeps_project_colors(self, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"predictions": [dict(BOX, keypoints=[])]}
+        version = get_version(type=TYPE_KEYPOINT_DETECTION, model={"id": "pose"}, colors={"rabbit": "#FF0000"})
+        with self.assertWarns(DeprecationWarning):
+            model = version.model
+        self.assertEqual(tuple(self._save(model.predict(IMAGE_PATH))[200, 240]), (0, 0, 255))
+
+    def test_polygon_and_keypoint_box_colors(self):
+        points = [{"x": 240, "y": 155}, {"x": 360, "y": 155}, {"x": 240, "y": 245}]
+        for kind in (INSTANCE_SEGMENTATION_MODEL, KEYPOINT_DETECTION_MODEL):
+            prediction = Prediction(
+                dict(BOX, points=points, keypoints=[]), IMAGE_PATH, kind, colors={"rabbit": "#FF0000"}
+            )
+            for result in (prediction, PredictionGroup({}, IMAGE_PATH, prediction)):
+                with self.subTest(kind=kind, result=type(result)):
+                    self.assertEqual(tuple(self._save(result)[200, 240]), (0, 0, 255))
+
+    def test_unsupported_color_uses_default(self):
+        prediction = Prediction(dict(BOX), IMAGE_PATH, colors={"rabbit": "#oops"})
+        self.assertEqual(tuple(self._save(prediction)[200, 240]), (255, 0, 0))
+
+    def test_numeric_colors_keep_opencv_order(self):
+        prediction = Prediction(dict(BOX), IMAGE_PATH, colors={"rabbit": (10, 20, 30)})
+        for result in (prediction, PredictionGroup({}, IMAGE_PATH, prediction)):
+            with self.subTest(result=type(result)):
+                self.assertEqual(tuple(self._save(result)[200, 240]), (10, 20, 30))
+
+    def test_classification_text_colors(self):
+        import numpy as np
+
+        for colors in ({"rabbit": "#FF0000"}, {}):
+            prediction = Prediction({"top": "rabbit", "confidence": 0.91}, IMAGE_PATH, CLASSIFICATION_MODEL, colors)
+            group = PredictionGroup({}, IMAGE_PATH, prediction)
+            for result, default in ((prediction, (255, 0, 0)), (group, (0, 0, 0))):
+                with self.subTest(colors=colors, result=type(result)):
+                    border = self._save(result)[:100]
+                    expected = (0, 0, 255) if colors else default
+                    self.assertTrue(np.any(np.all(border == expected, axis=-1)))
 
     def test_keypoint_detection(self):
         image = self._save(Prediction(dict(BOX, keypoints=[]), IMAGE_PATH, prediction_type=KEYPOINT_DETECTION_MODEL))

@@ -28,6 +28,7 @@ class KeypointDetectionModel(InferenceModel):
         version: Optional[str] = None,
         confidence: Optional[int] = 40,
         local: Optional[str] = None,
+        colors: Optional[dict] = None,
     ):
         """
         Create a ClassificationModel object through which you can run inference.
@@ -52,7 +53,7 @@ class KeypointDetectionModel(InferenceModel):
         self.name = name
         self.confidence = confidence
         self.version = version
-        self.colors = {}
+        self.colors = {} if colors is None else colors
         self.base_url = SERVERLESS_URL + "/"
 
         if self.name is not None and version is not None:
