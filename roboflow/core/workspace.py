@@ -592,7 +592,7 @@ class Workspace:
                     annotation_overwrite=annotation_overwrite,
                 )
                 print(f"Uploading zip to Roboflow (task_id={init['taskId']})...")
-                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path)
+                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path, init.get("requiredHeaders") or {})
 
                 if not wait:
                     print(f"Zip uploaded; not waiting for processing. task_id={init['taskId']}")
@@ -1765,9 +1765,10 @@ class Workspace:
         models (which label mode they take), ``outputFormat``,
         ``ontologyFormat``, ``fixedConfidence``, ``defaultConfidenceThreshold``
         when a job starts at one, ``minClasses`` / ``maxClasses`` when the
-        model limits the class count, ``creditsPerImage``, ``isDefault``, and
-        ``available`` with an ``unavailableReason`` when the workspace plan
-        blocks a model.
+        model limits the class count, ``creditsPerImage``, ``isDefault``,
+        ``takesReferenceExamples`` when the model takes labeled examples (the
+        ``reference_examples`` of ``Project.autolabel``), and ``available``
+        with an ``unavailableReason`` when the workspace plan blocks a model.
 
         Example:
             >>> for m in ws.autolabel_models()["models"]:
