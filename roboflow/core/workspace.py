@@ -1765,9 +1765,10 @@ class Workspace:
         models (which label mode they take), ``outputFormat``,
         ``ontologyFormat``, ``fixedConfidence``, ``defaultConfidenceThreshold``
         when a job starts at one, ``minClasses`` / ``maxClasses`` when the
-        model limits the class count, ``creditsPerImage``, ``isDefault``, and
-        ``available`` with an ``unavailableReason`` when the workspace plan
-        blocks a model.
+        model limits the class count, ``creditsPerImage``, ``isDefault``,
+        ``takesReferenceExamples`` when the model takes labeled examples (the
+        ``reference_examples`` of ``Project.autolabel``), and ``available``
+        with an ``unavailableReason`` when the workspace plan blocks a model.
 
         Example:
             >>> for m in ws.autolabel_models()["models"]:
