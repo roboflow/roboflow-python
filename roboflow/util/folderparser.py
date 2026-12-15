@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from tqdm import tqdm
 
@@ -100,6 +100,23 @@ def _map_annotations_to_images_1to1(images, annotations):
             image["annotationfile"] = ann
             countmapped += 1
     if countmapped > 0:
+        # Mixed YOLO layouts can have both adjacent and mirrored labels. Only
+        # pair explicit labels/images directories; never reuse an exact match.
+        image_counts = Counter(i["fullkey"] for i in images)
+        mirrors = defaultdict(list)
+        for ann in annotations:
+            key = ann["fullkey"]
+            if ann["extension"] != ".txt" or key in imgmap:
+                continue
+            candidates = [
+                key[: match.start()] + "/images" + key[match.end() :] for match in re.finditer(r"/labels(?=/)", key)
+            ]
+            matches = [candidate for candidate in candidates if candidate in imgmap]
+            if len(matches) == 1:
+                mirrors[matches[0]].append(ann)
+        for key, labels in mirrors.items():
+            if image_counts[key] == 1 and len(labels) == 1:
+                imgmap[key].setdefault("annotationfile", labels[0])
         return True
     imgmap = {i["fullkey2"]: i for i in images}
     for ann in annotations:
