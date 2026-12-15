@@ -110,17 +110,28 @@ class AmbiguousLabelMapError(ValueError):
 
 
 class _LabelMapLoader(yaml.SafeLoader):
+    """Retain explicit mapping keys while resolving YAML merges safely."""
+
     def __init__(self, stream):
         super().__init__(stream)
         self.original_pairs = {}
 
     def flatten_mapping(self, node):
-        # PyYAML mutates the node. Preserve explicit keys separately from
-        # inherited keys so that legal merge overrides are not duplicates.
+        """Preserve explicit pairs before PyYAML merges inherited keys in place."""
         self.original_pairs.setdefault(node, list(node.value))
         super().flatten_mapping(node)
 
     def check_keys(self, node, filename, *, classes=False):
+        """Check each mapping independently, allowing explicit merge overrides.
+
+        Args:
+            node: Root or class mapping after YAML construction.
+            filename: Label map filename for diagnostics.
+            classes: Check all class IDs instead of just the names key.
+
+        Raises:
+            AmbiguousLabelMapError: If a mapping contains duplicate explicit keys.
+        """
         pending = [node]
         visited = set()
         while pending:
@@ -140,6 +151,17 @@ class _LabelMapLoader(yaml.SafeLoader):
 
 
 def _load_yaml_labelmap(file):
+    """Read the effective class mapping without silently dropping class IDs.
+
+    Args:
+        file: Open YAML label map.
+
+    Returns:
+        Class names indexed by integer ID.
+
+    Raises:
+        AmbiguousLabelMapError: If duplicate keys or ID conversion would lose a class.
+    """
     loader = _LabelMapLoader(file)
     try:
         root = loader.get_single_node()
