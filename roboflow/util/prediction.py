@@ -120,6 +120,13 @@ class Prediction:
         self.colors = {} if colors is None else colors
 
     def json(self):
+        """Return the prediction as a dictionary. NumPy frames have no file path."""
+        source = self.json_prediction.get("image_path")
+        if source is not None and not isinstance(source, str):
+            import numpy as np
+
+            if isinstance(source, np.ndarray):
+                return {**self.json_prediction, "image_path": None}
         return self.json_prediction
 
     def __load_image(self):
@@ -248,9 +255,7 @@ class Prediction:
         """
         :return: JSON formatted string of prediction
         """
-        # Pretty print the JSON prediction as a String
-        prediction_string = json.dumps(self.json_prediction, indent=2)
-        return prediction_string
+        return json.dumps(self.json(), indent=2)
 
     def __getitem__(self, key):
         """
