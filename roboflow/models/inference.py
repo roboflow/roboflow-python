@@ -12,7 +12,7 @@ from tqdm import tqdm
 
 from roboflow.config import API_URL
 from roboflow.util import http
-from roboflow.util.image_utils import validate_image_path
+from roboflow.util.image_utils import open_local_prediction_image, validate_image_path
 from roboflow.util.prediction import PredictionGroup
 
 SUPPORTED_ROBOFLOW_MODELS = ["batch-video"]
@@ -90,11 +90,10 @@ class InferenceModel:
             image_dims = {"width": "Undefined", "height": "Undefined"}
             return {"image": image_path}, {}, image_dims
 
-        image = Image.open(image_path)
-        dimensions = image.size
-        image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
         buffered = io.BytesIO()
-        image.save(buffered, quality=90, format="JPEG")
+        with open_local_prediction_image(image_path) as image:
+            image_dims = {"width": str(image.width), "height": str(image.height)}
+            image.save(buffered, quality=90, format="JPEG")
         data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
         return (
             {},
@@ -107,7 +106,8 @@ class InferenceModel:
         Infers detections based on image from a specified model and image path.
 
         Args:
-            image_path (str): path to the image you'd like to perform prediction on
+            image_path (str): path to the image you'd like to perform prediction on.
+                Local JPEG coordinates follow the EXIF display orientation.
             prediction_type (str): type of prediction to perform
             **kwargs: Any additional kwargs will be turned into querystring params
 

@@ -3,12 +3,14 @@ import base64
 import io
 import os
 import urllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 # Third-party imports
 import pillow_avif  # type: ignore[import-untyped]
 import requests
 import yaml
-from PIL import Image
+from PIL import Image, ImageOps
 
 from roboflow.util import http
 
@@ -83,6 +85,51 @@ def validate_image_path(image_path):
     """
     if not check_image_path(image_path):
         raise Exception(f"Image does not exist at {image_path}!")
+
+
+def _oriented_jpeg(image: Image.Image) -> Image.Image | None:
+    if image.format != "JPEG" or not (raw_exif := image.info.get("exif")):
+        return None
+    # getexif() can synthesize orientation from XMP even without an EXIF orientation.
+    exif = Image.Exif()
+    try:
+        exif.load(raw_exif)
+        orientation = exif.get(274)
+    except (OSError, SyntaxError, ValueError):
+        return None
+    return ImageOps.exif_transpose(image) if orientation in range(2, 9) else None
+
+
+@contextmanager
+def open_local_prediction_image(image_path: str) -> Iterator[Image.Image]:
+    """Read local prediction pixels in their display orientation."""
+    with Image.open(image_path) as image:
+        oriented = _oriented_jpeg(image)
+        if oriented is None:
+            yield image
+        else:
+            with oriented:
+                yield oriented
+
+
+def load_local_prediction_bgr(image_path):
+    """Use the upload decoder for EXIF-transformed pixels and the usual OpenCV path otherwise."""
+    import cv2
+    import numpy as np
+
+    try:
+        stream = open(image_path, "rb")
+    except OSError:
+        return cv2.imread(image_path)
+    with stream:
+        # Inspect only JPEGs; other OpenCV-supported formats need no Pillow decoder.
+        if stream.read(3) == b"\xff\xd8\xff":
+            with Image.open(stream) as source:
+                oriented = _oriented_jpeg(source)
+            if oriented is not None:
+                with oriented:
+                    return cv2.cvtColor(np.asarray(oriented.convert("RGB")), cv2.COLOR_RGB2BGR)
+    return cv2.imread(image_path)
 
 
 def file2jpeg(image_path):

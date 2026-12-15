@@ -5,12 +5,10 @@ import os
 import urllib
 from typing import Optional
 
-from PIL import Image
-
 from roboflow.config import KEYPOINT_DETECTION_MODEL, SERVERLESS_URL
 from roboflow.models.inference import InferenceModel
 from roboflow.util import http
-from roboflow.util.image_utils import check_image_url
+from roboflow.util.image_utils import check_image_url, open_local_prediction_image
 from roboflow.util.prediction import PredictionGroup
 
 
@@ -92,7 +90,8 @@ class KeypointDetectionModel(InferenceModel):
         # If image is local image
         if not hosted:
             # Open Image in RGB Format
-            image = Image.open(image_path).convert("RGB")
+            with open_local_prediction_image(image_path) as source:
+                image = source.convert("RGB")
             # Create buffer
             buffered = io.BytesIO()
             image.save(buffered, quality=90, format="JPEG")
