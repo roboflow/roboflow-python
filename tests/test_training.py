@@ -47,6 +47,20 @@ class TestTrainedModelPredict(unittest.TestCase):
         self.assertEqual(len(responses.calls), 2)
 
     @responses.activate
+    def test_hosted_image_format_handles_jpeg_and_json_dimensions(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        source = "https://example.com/input.jpg"
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        responses.add(responses.HEAD, source)
+        responses.add(responses.POST, endpoint, body=jpeg, content_type="image/jpeg")
+        responses.add(responses.POST, endpoint, json={"predictions": [], "image": {"width": 640, "height": 480}})
+
+        self.assertEqual(model.predict(source, hosted=True, format="image"), jpeg)
+        group = model.predict(source, hosted=True, format="image")
+        self.assertEqual(group.image_dims, {"width": "640", "height": "480"})
+
+    @responses.activate
     def test_json_responses_still_return_prediction_groups(self):
         model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
         endpoint = "https://serverless.roboflow.com/ws/model-slug"
