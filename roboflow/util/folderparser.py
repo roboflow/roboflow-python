@@ -84,7 +84,10 @@ def _describe_file(f):
     name = f.split("/")[-1]
     dirname = os.path.dirname(f)
     fullkey, extension = os.path.splitext(f)
-    fullkey2 = fullkey.replace("/labels", "").replace("/images", "")
+    # Use case-insensitive replacement to support various directory naming conventions
+    # (e.g., "Images", "images", "IMAGES", "Labels", "labels", "LABELS")
+    fullkey2 = re.sub(r"/labels", "", fullkey, flags=re.IGNORECASE)
+    fullkey2 = re.sub(r"/images", "", fullkey2, flags=re.IGNORECASE)
     key = os.path.splitext(name)[0]
     return {
         "file": f,
@@ -116,7 +119,7 @@ def _map_annotations_to_images_1to1(images, annotations):
     return countmapped > 0
 
 
-def _resolve_image_reference(reference, manifest, paths, paths_by_name):
+def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
     """Prefer explicit paths, adjacent files, files in the same subtree, then a unique basename."""
     name = _patch_sep(reference)
     directory = manifest["dirname"]
@@ -140,6 +143,10 @@ def _resolve_image_reference(reference, manifest, paths, paths_by_name):
             return None, 0
         directory = posixpath.dirname(directory)
     if len(matches) > 1:
+        # Only exact COCO paths outrank this fallback unconditionally; basename
+        # and stem aliases must not hide an ambiguous row in another split.
+        if all("/" in p.lstrip("/") and p.lstrip("/") in coco for p in matches):
+            return None, 0
         raise ValueError(
             f"Ambiguous image {reference!r} in {manifest['file']}: {', '.join(matches)}. Use a relative path."
         )
@@ -159,13 +166,18 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
     # Resolve each distinct manifest/reference pair once. Different spellings of the
     # same path in one manifest can carry different boxes or prompts for that image.
     named = defaultdict(dict)
-    coco = defaultdict(list)
+    coco = {}
+    for reference, files in index.items():
+        for manifest in files:
+            if manifest["parsedType"] == "coco":
+                coco[reference] = manifest
+                break
+
     for reference, files in index.items():
         for filename, manifest in {f["file"]: f for f in files}.items():
             if manifest["parsedType"] == "coco":
-                coco[reference].append(manifest)
                 continue
-            target, rank = _resolve_image_reference(reference, manifest, paths, paths_by_name)
+            target, rank = _resolve_image_reference(reference, manifest, paths, paths_by_name, coco)
             if target is not None:
                 previous, references = named[target].get(filename, (rank, set()))
                 references.add(reference)
@@ -180,7 +192,7 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
         for rank, key in ((-1, rel_path), (3, image["name"]), (4, image["key"])):
             if key not in coco:
                 continue
-            filename = coco[key][0]["file"]
+            filename = coco[key]["file"]
             if rel_path == image["name"] and key == rel_path:
                 # A root image used the same lookup key for exact and bare references.
                 # Preserve file order for those bare rows, including a flattened COCO alias.
@@ -318,8 +330,8 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             annotations_for_image = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
             _annotation["rawText"] = json.dumps(
                 {
-                    "info": parsed["info"],
-                    "licenses": parsed["licenses"],
+                    "info": parsed.get("info", {}),
+                    "licenses": parsed.get("licenses", []),
                     "categories": parsed["categories"],
                     "images": [imgReference],
                     "annotations": annotations_for_image or [fake_annotation],

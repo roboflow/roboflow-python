@@ -13,6 +13,31 @@ thisdir = dirname(abspath(__file__))
 
 
 class TestFolderParser(unittest.TestCase):
+    def test_parse_coco_with_optional_metadata(self):
+        image = {"id": 1, "file_name": "image.jpg", "width": 10, "height": 10}
+        annotation = {"id": 1, "image_id": 1, "category_id": 1, "bbox": [0, 0, 2, 2], "area": 4, "iscrowd": 0}
+        categories = [{"id": 1, "name": "cat"}]
+        for metadata in (
+            {},
+            {"info": {"description": "example"}},
+            {"licenses": [{"id": 1, "name": "example"}]},
+            {"info": {"description": "example"}, "licenses": [{"id": 1, "name": "example"}]},
+        ):
+            with self.subTest(metadata=metadata), tempfile.TemporaryDirectory() as tmpdir:
+                open(os.path.join(tmpdir, "image.jpg"), "wb").close()
+                document = dict(metadata, images=[image], annotations=[annotation], categories=categories)
+                with open(os.path.join(tmpdir, "_annotations.coco.json"), "w") as f:
+                    json.dump(document, f)
+
+                parsed = folderparser.parsefolder(tmpdir)
+
+                result = json.loads(parsed["images"][0]["annotationfile"]["rawText"])
+                self.assertEqual(result["images"], [image])
+                self.assertEqual(result["annotations"], [annotation])
+                self.assertEqual(result["categories"], categories)
+                self.assertEqual(result["info"], metadata.get("info", {}))
+                self.assertEqual(result["licenses"], metadata.get("licenses", []))
+
     def test_split_annotations_match_images_in_their_own_directory(self):
         for filename, annotation, expected in (
             ("_classes.csv", "filename,cat,dog\nframe.jpg,{flags}\n", "labels"),
@@ -119,6 +144,30 @@ class TestFolderParser(unittest.TestCase):
                     [image] = folderparser.parsefolder(folder)["images"]
                     self.assertEqual(json.loads(image["annotationfile"]["rawText"])["images"], coco["images"])
                     csv_file.unlink()
+
+    def test_exact_coco_paths_take_priority_over_an_ambiguous_csv_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            images = [{"id": 1, "file_name": "train/frame.jpg"}, {"id": 2, "file_name": "valid/frame.jpg"}]
+            for image in images:
+                file = root / image["file_name"]
+                file.parent.mkdir()
+                file.touch()
+            (root / "_classes.csv").write_text("filename,cat\nframe.jpg,1\n")
+            manifest = root / "dataset.coco.json"
+            coco = {"images": images, "annotations": [], "categories": []}
+            manifest.write_text(json.dumps(coco))
+
+            parsed = folderparser.parsefolder(folder)["images"]
+            self.assertEqual(len(parsed), 2)
+            for item in parsed:
+                [record] = json.loads(item["annotationfile"]["rawText"])["images"]
+                self.assertEqual(record["file_name"], item["file"].lstrip("/"))
+
+            # An uncovered split must not inherit a label from the ambiguous row.
+            manifest.write_text(json.dumps({**coco, "images": images[:1]}))
+            with self.assertRaisesRegex(ValueError, "Ambiguous image"):
+                folderparser.parsefolder(folder)
 
     def test_jsonl_keeps_rows_in_order_for_equivalent_paths(self):
         with tempfile.TemporaryDirectory() as folder:
