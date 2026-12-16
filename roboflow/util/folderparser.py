@@ -78,7 +78,10 @@ def _describe_file(f):
     name = f.split("/")[-1]
     dirname = os.path.dirname(f)
     fullkey, extension = os.path.splitext(f)
-    fullkey2 = fullkey.replace("/labels", "").replace("/images", "")
+    # Use case-insensitive replacement to support various directory naming conventions
+    # (e.g., "Images", "images", "IMAGES", "Labels", "labels", "LABELS")
+    fullkey2 = re.sub(r"/labels", "", fullkey, flags=re.IGNORECASE)
+    fullkey2 = re.sub(r"/images", "", fullkey2, flags=re.IGNORECASE)
     key = os.path.splitext(name)[0]
     return {
         "file": f,
@@ -242,8 +245,8 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             annotations_for_image = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
             _annotation["rawText"] = json.dumps(
                 {
-                    "info": parsed["info"],
-                    "licenses": parsed["licenses"],
+                    "info": parsed.get("info", {}),
+                    "licenses": parsed.get("licenses", []),
                     "categories": parsed["categories"],
                     "images": [imgReference],
                     "annotations": annotations_for_image or [fake_annotation],

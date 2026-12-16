@@ -4,8 +4,6 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from PIL import Image
-
 from roboflow.config import (
     CLASSIFICATION_MODEL,
     INSTANCE_SEGMENTATION_MODEL,
@@ -51,6 +49,7 @@ class TestTrainedModelPredict(unittest.TestCase):
 
     def assert_uploaded_jpeg(self, source, mode, colors):
         import numpy as np
+        from PIL import Image
 
         model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
         with patch("roboflow.models.inference.http.post") as post:
@@ -68,6 +67,7 @@ class TestTrainedModelPredict(unittest.TestCase):
 
     def test_predict_uploads_rgba_file_and_array(self):
         import numpy as np
+        from PIL import Image
 
         left, right = (199, 45, 17), (21, 81, 219)
         rgba = Image.new("RGBA", (32, 16), (*left, 0))
@@ -80,6 +80,8 @@ class TestTrainedModelPredict(unittest.TestCase):
                     self.assert_uploaded_jpeg(source, "RGB", (left, right))
 
     def test_predict_resolves_transparent_palette_and_grayscale_alpha(self):
+        from PIL import Image
+
         palette = Image.new("P", (32, 16), 1)
         palette.putpalette([0, 0, 0, 19, 162, 231])
         palette.info["transparency"] = bytes([255, 0])
@@ -92,6 +94,8 @@ class TestTrainedModelPredict(unittest.TestCase):
                     self.assert_uploaded_jpeg(str(image_path), "RGB", (color, color))
 
     def test_predict_preserves_existing_jpeg_modes(self):
+        from PIL import Image
+
         with tempfile.TemporaryDirectory() as directory:
             for mode, color in (("L", 81), ("CMYK", (50, 80, 110, 130))):
                 with self.subTest(mode=mode):
