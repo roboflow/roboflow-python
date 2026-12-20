@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -10,7 +11,7 @@ from roboflow.config import (
     OBJECT_DETECTION_MODEL,
     SEMANTIC_SEGMENTATION_MODEL,
 )
-from roboflow.util.prediction import Prediction
+from roboflow.util.prediction import Prediction, PredictionGroup
 
 IMAGE_PATH = "tests/images/rabbit.JPG"
 BOX = {"x": 300.5, "y": 200.5, "width": 120.0, "height": 90.0, "class": "rabbit", "confidence": 0.91}
@@ -83,6 +84,30 @@ class TestPredictionSave(unittest.TestCase):
 
         urlopen.assert_called_once()
         self.assertEqual(image.shape, (992, 1024, 3))
+
+
+
+class TestPredictionGroupAddPrediction(unittest.TestCase):
+    def test_first_added_prediction_sets_base_type(self):
+        prediction = Prediction(dict(BOX), IMAGE_PATH, prediction_type=OBJECT_DETECTION_MODEL)
+        group = PredictionGroup({"width": "1024", "height": "992"}, IMAGE_PATH)
+
+        group.add_prediction(prediction)
+
+        self.assertEqual(group.base_prediction_type, OBJECT_DETECTION_MODEL)
+        self.assertEqual(len(group), 1)
+        self.assertIs(group[0], prediction)
+
+    def test_second_prediction_of_same_type_does_not_warn(self):
+        group = PredictionGroup({"width": "1024", "height": "992"}, IMAGE_PATH)
+        group.add_prediction(Prediction(dict(BOX), IMAGE_PATH))
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            group.add_prediction(Prediction(dict(BOX), IMAGE_PATH))
+
+        self.assertEqual(len(caught), 0)
+        self.assertEqual(len(group), 2)
 
 
 if __name__ == "__main__":
