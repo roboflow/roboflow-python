@@ -86,7 +86,6 @@ class TestPredictionSave(unittest.TestCase):
         self.assertEqual(image.shape, (992, 1024, 3))
 
 
-
 class TestPredictionGroupAddPrediction(unittest.TestCase):
     def test_first_added_prediction_sets_base_type(self):
         prediction = Prediction(dict(BOX), IMAGE_PATH, prediction_type=OBJECT_DETECTION_MODEL)
