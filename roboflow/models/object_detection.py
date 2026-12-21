@@ -222,8 +222,13 @@ class ObjectDetectionModel(InferenceModel):
             elif isinstance(image_path, np.ndarray):
                 # Performing inference on a OpenCV2 frame
                 retval, buffer = cv2.imencode(".jpg", image_path)
-                # Currently cv2.imencode does not properly return shape
-                dimensions = buffer.shape
+                if image_path.ndim >= 2:
+                    height, width = image_path.shape[:2]
+                else:
+                    # OpenCV versions encode a 1D array as either a row or a column.
+                    with Image.open(io.BytesIO(buffer)) as encoded:
+                        width, height = encoded.size
+                image_dims = {"width": str(width), "height": str(height)}
                 img_str = base64.b64encode(buffer)  # type: ignore[arg-type]
                 img_str = img_str.decode("ascii")
                 resp = http.post(
@@ -231,9 +236,6 @@ class ObjectDetectionModel(InferenceModel):
                     data=img_str,
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                 )
-                # Replace with dimensions variable once
-                # cv2.imencode shape solution is found
-                image_dims = {"width": "0", "height": "0"}
             else:
                 raise ValueError("image_path must be a string or a numpy array.")
         else:
@@ -270,6 +272,7 @@ class ObjectDetectionModel(InferenceModel):
                 prediction_type=OBJECT_DETECTION_MODEL,
                 image_dims=image_dims,
                 colors=self.colors,
+                numpy_image_is_bgr=True,
             )
         # Returns base64 encoded Data
         elif self.format == "image":
