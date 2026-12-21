@@ -79,6 +79,9 @@ class TrainedModel:
     def predict(self, image_path, hosted=False, confidence=40, overlap=30, format="json", **kwargs):
         """Run hosted inference on an image by this model's id.
 
+        Local images and NumPy arrays are uploaded as JPEG. For RGBA,
+        grayscale-alpha, and palette images, alpha is discarded before encoding.
+
         The id is passed straight to serverless, which resolves the model and
         its task. Returns a ``PredictionGroup``. Set ``hosted=True`` when
         ``image_path`` is a public URL.
