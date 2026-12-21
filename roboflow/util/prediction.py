@@ -330,9 +330,9 @@ class PredictionGroup:
         # not the group image path then warn user
         if self.__len__() > 0:
             self.__exception_check(image_path_check=prediction["image_path"])
-        # If the prediction group is empty, make the base image path of the prediction
-        elif self.__len__() == 0:
+        else:
             self.base_image_path = prediction["image_path"]
+            self.base_prediction_type = prediction["prediction_type"]
         # Append prediction to group
         self.predictions.append(prediction)
 
