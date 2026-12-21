@@ -107,7 +107,9 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
         mask_bytes = io.BytesIO(base64.b64decode(encoded_mask))
         mask = mpimg.imread(mask_bytes, format="JPG")
         alpha = transparency / 100
-        axes.imshow(mask, alpha=alpha)
+        # The model grid can differ from the displayed image in both dimensions.
+        extent = axes.images[0].get_extent() if axes.images else None
+        axes.imshow(mask, alpha=alpha, extent=extent, interpolation="nearest")
 
 
 def _write_image(output_path, image):
