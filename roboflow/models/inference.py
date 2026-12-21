@@ -73,26 +73,21 @@ class InferenceModel:
         import numpy as np
 
         if isinstance(image_path, np.ndarray):
-            # Convert numpy array to PIL Image
-            image = Image.fromarray(image_path)
-            dimensions = image.size
-            image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
-            buffered = io.BytesIO()
-            image.save(buffered, quality=90, format="JPEG")
-            data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
-            return {}, {"data": data, "headers": {"Content-Type": data.content_type}}, image_dims
-
-        validate_image_path(image_path)
-
-        hosted_image = urllib.parse.urlparse(image_path).scheme in ("http", "https")
-
-        if hosted_image:
-            image_dims = {"width": "Undefined", "height": "Undefined"}
-            return {"image": image_path}, {}, image_dims
+            source = Image.fromarray(image_path)
+        else:
+            validate_image_path(image_path)
+            if urllib.parse.urlparse(image_path).scheme in ("http", "https"):
+                return {"image": image_path}, {}, None
+            source = open_local_prediction_image(image_path)
 
         buffered = io.BytesIO()
-        with open_local_prediction_image(image_path) as image:
+        with source as image:
             image_dims = {"width": str(image.width), "height": str(image.height)}
+            if image.mode == "P":
+                # Resolve the palette even when PNG transparency is stored per entry.
+                image = image.convert("RGBA")
+            if image.mode in ("RGBA", "LA", "PA"):
+                image = image.convert("RGB")
             image.save(buffered, quality=90, format="JPEG")
         data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
         return (
@@ -112,7 +107,8 @@ class InferenceModel:
             **kwargs: Any additional kwargs will be turned into querystring params
 
         Returns:
-            PredictionGroup Object
+            A PredictionGroup for JSON responses, or the original JPEG bytes
+            when requesting format="image" and the server returns image/jpeg.
 
         Raises:
             Exception: Image path is not valid
@@ -137,8 +133,18 @@ class InferenceModel:
         response = http.post(url, **request_kwargs)
         response.raise_for_status()
 
+        if params.get("format") == "image":
+            media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if media_type == "image/jpeg":
+                return response.content
+
+        result = response.json()
+        if image_dims is None:
+            image = result.get("image") or {}
+            image_dims = {key: str(image.get(key) or "Undefined") for key in ("width", "height")}
+
         return PredictionGroup.create_prediction_group(
-            response.json(),
+            result,
             image_path=image_path,
             prediction_type=prediction_type,
             image_dims=image_dims,
