@@ -105,15 +105,92 @@ def file2jpeg(image_path):
     return buffered.getvalue()
 
 
+class AmbiguousLabelMapError(ValueError):
+    """A YAML label map would silently overwrite a class assignment."""
+
+
+class _LabelMapLoader(yaml.SafeLoader):
+    """Retain explicit mapping keys while resolving YAML merges safely."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.original_pairs = {}
+
+    def flatten_mapping(self, node):
+        """Preserve explicit pairs before PyYAML merges inherited keys in place."""
+        self.original_pairs.setdefault(node, list(node.value))
+        super().flatten_mapping(node)
+
+    def check_keys(self, node, filename, *, classes=False):
+        """Check each mapping independently, allowing explicit merge overrides.
+
+        Args:
+            node: Root or class mapping after YAML construction.
+            filename: Label map filename for diagnostics.
+            classes: Check all class IDs instead of just the names key.
+
+        Raises:
+            AmbiguousLabelMapError: If a mapping contains duplicate explicit keys.
+        """
+        pending = [node]
+        visited = set()
+        while pending:
+            source = pending.pop()
+            if source in visited:
+                continue
+            visited.add(source)
+            seen = set()
+            for key, value in self.original_pairs[source]:
+                if key.tag == "tag:yaml.org,2002:merge":
+                    pending.extend(value.value if isinstance(value, yaml.SequenceNode) else [value])
+                elif classes or self.construct_object(key) == "names":
+                    field = self.construct_object(key)
+                    if field in seen:
+                        raise AmbiguousLabelMapError(f"{filename}: duplicate key {field!r} in label map")
+                    seen.add(field)
+
+
+def _load_yaml_labelmap(file):
+    """Read the effective class mapping without silently dropping class IDs.
+
+    Args:
+        file: Open YAML label map.
+
+    Returns:
+        Class names indexed by integer ID.
+
+    Raises:
+        AmbiguousLabelMapError: If duplicate keys or ID conversion would lose a class.
+    """
+    loader = _LabelMapLoader(file)
+    try:
+        root = loader.get_single_node()
+        if root is None:
+            return {}
+        data = loader.construct_document(root)
+        names = data.get("names", [])
+        # First establish that this is a usable label map. Folder discovery
+        # also encounters unrelated YAML files with non-numeric keys.
+        if isinstance(names, dict):
+            labelmap = {int(k): v for k, v in names.items()}
+        else:
+            labelmap = dict(enumerate(names))
+        loader.check_keys(root, file.name)
+        if isinstance(names, dict):
+            # Only inspect the effective names mapping after YAML merges.
+            node = next(value for key, value in reversed(root.value) if loader.construct_object(key) == "names")
+            loader.check_keys(node, file.name, classes=True)
+            if len(labelmap) != len(names):
+                raise AmbiguousLabelMapError(f"{file.name}: duplicate class ID in names after integer conversion")
+        return labelmap
+    finally:
+        loader.dispose()
+
+
 def load_labelmap(f):
     if f.lower().endswith(".yaml") or f.lower().endswith(".yml"):
         with open(f) as file:
-            data = yaml.safe_load(file)
-            names = data.get("names", [])
-            if isinstance(names, dict):
-                return {int(k): v for k, v in names.items()}
-            else:
-                return {i: name for i, name in enumerate(names)}
+            return _load_yaml_labelmap(file)
     else:
         with open(f) as file:
             lines = [line for line in file.readlines() if line.strip()]

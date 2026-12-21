@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 
 from tqdm import tqdm
 
-from .image_utils import load_labelmap
+from . import image_utils
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".avif", ".heic"}
 ANNOTATION_EXTENSIONS = {".txt", ".json", ".xml", ".csv", ".jsonl"}
@@ -400,17 +400,21 @@ def _map_labelmaps_to_annotations(annotations, labelmaps):
     for ann in annotations:
         labelmap = labelmapmap.get(ann["dirname"]) or rootLabelmap
         if labelmap:
+            if "error" in labelmap:
+                raise labelmap["error"]
             ann["labelmap"] = labelmap["labelmap"]
 
 
 def _load_labelmaps(folder, labelmaps):
     for labelmap in labelmaps:
         try:
-            labelmap["labelmap"] = load_labelmap(f"{folder}{labelmap['file']}")
+            labelmap["labelmap"] = image_utils.load_labelmap(f"{folder}{labelmap['file']}")
+        except image_utils.AmbiguousLabelMapError as error:
+            # Ignore unrelated YAML files, but fail if this map is selected.
+            labelmap["error"] = error
         except Exception:
-            # raise Exception(f"failed to load labelmap {labelmap['file']}")
             pass
-    return [lm for lm in labelmaps if lm.get("labelmap")]
+    return [lm for lm in labelmaps if lm.get("labelmap") or "error" in lm]
 
 
 def _decide_split(images):
