@@ -1834,7 +1834,9 @@ def _poll_zip_status(
     deadline = time.monotonic() + poll_timeout
     last_progress = None
     while True:
-        status = rfapi.get_zip_upload_status(api_key, workspace_url, task_id)
+        remaining = deadline - time.monotonic()
+        request_timeout = max(remaining, 0.001) if poll_timeout > 0 else None
+        status = rfapi.get_zip_upload_status(api_key, workspace_url, task_id, timeout=request_timeout)
         state = status.get("status")
         progress = (status.get("progress") or {}).get("current")
         if progress is not None and progress != last_progress:
@@ -1842,11 +1844,14 @@ def _poll_zip_status(
             last_progress = progress
         if state in {"completed", "failed"}:
             return status
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise RoboflowError(
                 f"Zip upload polling timed out after {poll_timeout}s "
                 f"(task_id={task_id}, last_status={state}). "
                 f"Call Workspace.upload_dataset(..., wait=False) and poll with "
                 f"rfapi.get_zip_upload_status to check later."
             )
-        time.sleep(poll_interval)
+        sleep_for = min(poll_interval, remaining)
+        if sleep_for > 0:
+            time.sleep(sleep_for)

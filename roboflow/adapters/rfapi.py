@@ -1097,10 +1097,13 @@ def upload_zip_to_signed_url(signed_url, zip_path, required_headers=None) -> Non
         raise RoboflowError(f"Zip upload to signed URL failed ({response.status_code}): {response.text}")
 
 
-def get_zip_upload_status(api_key, workspace_url, task_id) -> dict:
+def get_zip_upload_status(api_key, workspace_url, task_id, timeout=None) -> dict:
     """GET /{ws}/upload/zip/{task_id} — poll status of an async zip upload."""
     url = f"{API_URL}/{workspace_url}/upload/zip/{task_id}"
-    response = http.get(url, params={"api_key": api_key})
+    kwargs = {"params": {"api_key": api_key}}
+    if timeout is not None:
+        kwargs["timeout"] = timeout
+    response = http.get(url, **kwargs)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
