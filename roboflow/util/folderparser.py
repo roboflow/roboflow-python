@@ -2,11 +2,11 @@ import json
 import os
 import posixpath
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from tqdm import tqdm
 
-from .image_utils import load_labelmap
+from . import image_utils
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".avif", ".heic"}
 ANNOTATION_EXTENSIONS = {".txt", ".json", ".xml", ".csv", ".jsonl"}
@@ -109,6 +109,23 @@ def _map_annotations_to_images_1to1(images, annotations):
             image["annotationfile"] = ann
             countmapped += 1
     if countmapped > 0:
+        # Mixed YOLO layouts can have both adjacent and mirrored labels. Only
+        # pair explicit labels/images directories; never reuse an exact match.
+        image_counts = Counter(i["fullkey"] for i in images)
+        mirrors = defaultdict(list)
+        for ann in annotations:
+            key = ann["fullkey"]
+            if ann["extension"] != ".txt" or key in imgmap:
+                continue
+            candidates = [
+                key[: match.start()] + "/images" + key[match.end() :] for match in re.finditer(r"/labels(?=/)", key)
+            ]
+            matches = [candidate for candidate in candidates if candidate in imgmap]
+            if len(matches) == 1:
+                mirrors[matches[0]].append(ann)
+        for key, labels in mirrors.items():
+            if image_counts[key] == 1 and len(labels) == 1:
+                imgmap[key].setdefault("annotationfile", labels[0])
         return True
     imgmap = {i["fullkey2"]: i for i in images}
     for ann in annotations:
@@ -470,17 +487,21 @@ def _map_labelmaps_to_annotations(annotations, labelmaps):
     for ann in annotations:
         labelmap = labelmapmap.get(ann["dirname"]) or rootLabelmap
         if labelmap:
+            if "error" in labelmap:
+                raise labelmap["error"]
             ann["labelmap"] = labelmap["labelmap"]
 
 
 def _load_labelmaps(folder, labelmaps):
     for labelmap in labelmaps:
         try:
-            labelmap["labelmap"] = load_labelmap(f"{folder}{labelmap['file']}")
+            labelmap["labelmap"] = image_utils.load_labelmap(f"{folder}{labelmap['file']}")
+        except image_utils.AmbiguousLabelMapError as error:
+            # Ignore unrelated YAML files, but fail if this map is selected.
+            labelmap["error"] = error
         except Exception:
-            # raise Exception(f"failed to load labelmap {labelmap['file']}")
             pass
-    return [lm for lm in labelmaps if lm.get("labelmap")]
+    return [lm for lm in labelmaps if lm.get("labelmap") or "error" in lm]
 
 
 def _decide_split(images):
