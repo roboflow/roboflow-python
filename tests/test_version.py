@@ -199,20 +199,14 @@ class TestGetFormatIdentifier(unittest.TestCase):
             self.get_format_identifier(None)
 
 
-def test_unwrap_version_id_when_full_identifier_is_given() -> None:
-    # when
-    result = unwrap_version_id(version_id="some-workspace/some-project/3")
+class TestUnwrapVersionId(unittest.TestCase):
+    def test_unwrap_version_id_when_full_identifier_is_given(self) -> None:
+        result = unwrap_version_id(version_id="some-workspace/some-project/3")
+        self.assertEqual(result, "3")
 
-    # then
-    assert result == "3"
-
-
-def test_unwrap_version_id_when_only_version_id_is_given() -> None:
-    # when
-    result = unwrap_version_id(version_id="3")
-
-    # then
-    assert result == "3"
+    def test_unwrap_version_id_when_only_version_id_is_given(self) -> None:
+        result = unwrap_version_id(version_id="3")
+        self.assertEqual(result, "3")
 
 
 class TestValidateAgainstProjectType(unittest.TestCase):
