@@ -1523,11 +1523,11 @@ class TestPerImageAnnotationOverwrite(RoboflowTest):
         self.assertEqual(len(calls), 1)
         self.assertIn("overwrite=true", calls[0].request.url)
 
-
     def test_poll_loop_caps_sleep_and_passes_request_timeout(self):
         from unittest.mock import patch
-        from roboflow.core.workspace import _poll_zip_status
+
         from roboflow.adapters.rfapi import RoboflowError
+        from roboflow.core.workspace import _poll_zip_status
 
         now = [0.0]
         sleeps = []
