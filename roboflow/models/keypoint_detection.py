@@ -50,7 +50,7 @@ class KeypointDetectionModel(InferenceModel):
         self.id = id
         self.name = name
         self.confidence = confidence
-        self.version = version
+        self.version = version if version is not None else self.version
         self.colors = {} if colors is None else colors
         self.base_url = SERVERLESS_URL + "/"
 

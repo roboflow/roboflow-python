@@ -48,7 +48,7 @@ class ClassificationModel(InferenceModel):
         self.__api_key = api_key
         self.id = id
         self.name = name
-        self.version = version
+        self.version = version if version is not None else self.version
         self.base_url = SERVERLESS_URL + "/"
 
         if self.name is not None and version is not None:
