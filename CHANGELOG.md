@@ -25,6 +25,19 @@ All notable changes to this project will be documented in this file.
   (`takesReferenceExamples` in `Workspace.autolabel_models()`)
   ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
 
+### Fixed
+
+- For directory uploads, `upload_dataset` now infers each image's split from
+  the outermost directory with a recognized split name, such as `test/`,
+  `validation/` or `train_set/`. A class folder or filename inside it can no
+  longer override the split. For example, `test/train/1.jpg` stays in the test
+  split with the class `train`. A name like `train_v2/` doesn't qualify, so
+  `train_v2/test/1.jpg` goes to test.
+  If no directory matches, split names count only at the start of a word.
+  `my_test/`, `myTest/` and `valid_001.jpg` still match, while `latest/`,
+  `invalid/` and `mytest/` now default to train
+  ([#576](https://github.com/roboflow/roboflow-python/pull/576)).
+
 ## 1.7.5
 
 ### Added
