@@ -152,12 +152,13 @@ class TestObjectDetection(unittest.TestCase):
         with self.assertRaises(HTTPError):
             instance.predict(image_path)
 
-
     @responses.activate
     def test_download_raises_on_error_without_overwriting_existing_weights(self):
         import tempfile
         from pathlib import Path
+
         import requests
+
         from roboflow.config import API_URL
 
         with tempfile.TemporaryDirectory() as tmpdir:
