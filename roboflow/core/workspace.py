@@ -392,12 +392,13 @@ class Workspace:
             One classification prediction per detection, in detection order. The
             temporary crop files referenced by the predictions are removed on return.
         """
-        from PIL import Image
+        from roboflow.util.image_utils import open_local_prediction_image
 
         results = []
 
         # create PIL image for cropping
-        pil_image = Image.open(image).convert("RGB")
+        with open_local_prediction_image(image) as source:
+            pil_image = source.convert("RGB")
 
         # grab first and second stage model from project
         stage_one_project = self.project(first_stage_model_name)
@@ -449,14 +450,14 @@ class Workspace:
             # TODO: fix docs
             dict: a json obj containing the results of the second stage detection
         """  # noqa: E501 // docs
-        from PIL import Image
-
+        from roboflow.util.image_utils import open_local_prediction_image
         from roboflow.util.two_stage_utils import ocr_infer
 
         results = []
 
         # create PIL image for cropping
-        pil_image = Image.open(image).convert("RGB")
+        with open_local_prediction_image(image) as source:
+            pil_image = source.convert("RGB")
 
         # grab first and second stage model from project
         stage_one_project = self.project(first_stage_model_name)

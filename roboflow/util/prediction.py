@@ -1,7 +1,9 @@
 import base64
 import io
 import json
+import os
 import re
+import urllib.parse
 import urllib.request
 import warnings
 
@@ -16,7 +18,12 @@ from roboflow.config import (
     SEMANTIC_SEGMENTATION_MODEL,
 )
 from roboflow.util import http
-from roboflow.util.image_utils import mask_image, validate_image_path
+from roboflow.util.image_utils import (
+    load_local_prediction_bgr,
+    mask_image,
+    open_local_prediction_image,
+    validate_image_path,
+)
 
 
 def plot_image(image_path, *, numpy_image_is_bgr=False):
@@ -42,15 +49,14 @@ def plot_image(image_path, *, numpy_image_is_bgr=False):
         return figure, axes
 
     validate_image_path(image_path)
-    try:
-        img = Image.open(image_path)
-    except OSError:
-        # Try opening Hosted image
+    if urllib.parse.urlparse(os.fspath(image_path)).scheme in ("http", "https"):
         response = http.get(image_path)
-        img = Image.open(io.BytesIO(response.content))
-
-    figure, axes = plt.subplots()
-    axes.imshow(img)  # type: ignore[attr-defined]
+        source = Image.open(io.BytesIO(response.content))
+    else:
+        source = open_local_prediction_image(image_path)
+    with source as img:
+        figure, axes = plt.subplots()
+        axes.imshow(img)  # type: ignore[attr-defined]
     return figure, axes
 
 
@@ -179,7 +185,7 @@ class Prediction:
 
             return image
 
-        return cv2.imread(self.image_path)
+        return load_local_prediction_bgr(self.image_path)
 
     def plot(self, stroke=1):
         import matplotlib.pyplot as plt
@@ -410,7 +416,7 @@ class PredictionGroup:
             # Return array with image info
             return image
         # Return array with image info of local image
-        return cv2.imread(self.base_image_path)
+        return load_local_prediction_bgr(self.base_image_path)
 
     def save(self, output_path="predictions.jpg", stroke=2):
         """Save annotations over the source image, leaving input NumPy frames intact.
