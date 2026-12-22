@@ -384,6 +384,22 @@ class PredictionGroup:
         import cv2
         import numpy as np
 
+        if isinstance(self.base_image_path, np.ndarray):
+            frame = self.base_image_path
+            if self._numpy_image_is_bgr:
+                # Legacy object detection encodes OpenCV frames as 8-bit JPEG.
+                if frame.dtype == np.bool_:
+                    frame = frame.astype(np.uint8) * 255
+                elif frame.dtype != np.uint8:
+                    frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+                if frame.ndim == 2 or frame.shape[2] == 1:
+                    return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                return frame[..., :3].copy()
+
+            # The shared inference client interprets its arrays with Pillow.
+            rgb = np.asarray(Image.fromarray(frame).convert("RGB"))
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
         # Check if it is a hosted image and open image as needed
         if "http://" in self.base_image_path or "https://" in self.base_image_path:
             req = urllib.request.urlopen(
@@ -397,7 +413,7 @@ class PredictionGroup:
         return cv2.imread(self.base_image_path)
 
     def save(self, output_path="predictions.jpg", stroke=2):
-        """Save the annotated image.
+        """Save annotations over the source image, leaving input NumPy frames intact.
 
         :raises OSError: if OpenCV reports that the image could not be written
         """
