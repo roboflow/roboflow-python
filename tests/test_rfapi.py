@@ -568,6 +568,7 @@ class TestSaveAnnotationUrlEncoding(unittest.TestCase):
     @responses.activate
     def test_save_annotation_encodes_hash_in_job_name_and_name(self):
         import re
+
         from roboflow.adapters import rfapi
 
         url_pattern = re.compile(rf"^{re.escape(API_URL)}/dataset/ws/proj/annotate/img1\?")
