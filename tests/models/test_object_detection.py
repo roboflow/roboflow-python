@@ -151,3 +151,35 @@ class TestObjectDetection(unittest.TestCase):
 
         with self.assertRaises(HTTPError):
             instance.predict(image_path)
+
+
+    @responses.activate
+    def test_download_raises_on_error_without_overwriting_existing_weights(self):
+        import tempfile
+        from pathlib import Path
+        import requests
+        from roboflow.config import API_URL
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            weights_path = Path(tmpdir) / "weights.pt"
+            weights_path.write_bytes(b"existing-good-weights")
+
+            responses.add(
+                responses.GET,
+                f"{API_URL}/ws/proj/7/ptFile",
+                json={"weightsUrl": "https://storage.example.com/weights.pt"},
+                status=200,
+            )
+            responses.add(
+                responses.GET,
+                "https://storage.example.com/weights.pt",
+                body=b"<Error>Expired</Error>",
+                headers={"content-length": "22"},
+                status=403,
+            )
+
+            model = ObjectDetectionModel("test-key", "ws/proj/7")
+            with self.assertRaises(requests.HTTPError):
+                model.download(location=tmpdir)
+
+            self.assertEqual(weights_path.read_bytes(), b"existing-good-weights")
