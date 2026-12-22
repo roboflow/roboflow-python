@@ -31,6 +31,10 @@ class RoboflowError(Exception):
         self.status_code = status_code
 
 
+class TrainingExportPendingError(RoboflowError):
+    """The API is preparing an export and has not started a training run."""
+
+
 class ImageUploadError(RoboflowError):
     def __init__(self, message, status_code=None):
         self.message = message
@@ -256,7 +260,7 @@ def get_training(api_key: str, workspace_url: str, project_url: str, version: st
         url += f"&trainingId={quote(str(training_id), safe='')}"
     response = http.get(url)
     if not response.ok:
-        raise RoboflowError(response.text)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
 
 
@@ -296,6 +300,7 @@ def create_training_v2(
     model_type: Optional[str] = None,
     epochs: Optional[int] = None,
     train_recipe: Optional[Dict] = None,
+    ensure_export: bool = False,
 ):
     """Create a training on a version (DNA ``trainings.create``).
 
@@ -306,7 +311,9 @@ def create_training_v2(
     ``train_recipe`` submits a full recipe (camelCase ``trainRecipe`` body
     key) — typically the ``template`` from ``get_train_recipe`` with edited
     hyperparameters/online augmentation; the server dense-fills omitted
-    defaults. Only non-None arguments are sent.
+    defaults. Only non-None arguments are sent. With ``ensure_export``, the
+    server prepares the required dataset export when it is missing. It returns
+    a retryable conflict while the export is in progress.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings?api_key={api_key}"
     data: Dict[str, Union[str, int, Dict]] = {}
@@ -320,9 +327,22 @@ def create_training_v2(
         data["epochs"] = epochs
     if train_recipe is not None:
         data["trainRecipe"] = train_recipe
-    response = http.post(url, json=data)
+    if ensure_export:
+        data["ensureExport"] = True
+    response = http.post(url, json=data, **({"timeout": 60} if ensure_export else {}))
     if not response.ok:
-        raise RoboflowError(response.text)
+        if ensure_export and response.status_code == 409:
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if (
+                isinstance(error, dict)
+                and error.get("code") == "TRAINING_EXPORT_PENDING"
+                and error.get("retryable") is True
+            ):
+                raise TrainingExportPendingError(response.text, status_code=response.status_code)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json() if response.content else {"status": "training_started"}
 
 
@@ -1059,13 +1079,18 @@ def init_zip_upload(
     return response.json()
 
 
-def upload_zip_to_signed_url(signed_url, zip_path) -> None:
-    """PUT the zip file to the GCS signed URL returned by init_zip_upload."""
+def upload_zip_to_signed_url(signed_url, zip_path, required_headers=None) -> None:
+    """PUT the zip file to the signed URL returned by init_zip_upload.
+
+    ``required_headers`` is the ``requiredHeaders`` map init_zip_upload returns
+    beside the URL. A signed URL may only validate with them: an Azure Blob SAS
+    needs ``x-ms-blob-type`` and, when it is create-only, ``If-None-Match``.
+    """
     with open(zip_path, "rb") as fh:
         response = http.put(
             signed_url,
             data=fh,
-            headers={"Content-Type": "application/zip"},
+            headers={"Content-Type": "application/zip", **(required_headers or {})},
             timeout=(60, 3600),
         )
     if not response.ok:
@@ -1144,6 +1169,31 @@ def merge_annotation_batches(api_key, workspace_url, project_url, *, source_batc
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/merge",
         params={"api_key": api_key},
         json={"sourceBatchIds": source_batch_ids, "targetBatchId": target_batch_id},
+    )
+    return _annotation_administration_response(response)
+
+
+# Per-call cap on images moved into a batch, for imageIds and for the images a tag resolves to.
+MAX_MOVE_TO_BATCH_IMAGES = 1000
+
+
+def move_images_to_batch(
+    api_key, workspace_url, project_url, *, batch_name=None, batch_id=None, image_ids=None, tag=None
+):
+    """POST /{ws}/{proj}/annotation-batches/move — move images, by IDs or tag, into a batch named or identified."""
+    payload: Dict[str, Any] = {}
+    if image_ids is not None:
+        payload["imageIds"] = image_ids
+    if tag is not None:
+        payload["tag"] = tag
+    if batch_name is not None:
+        payload["batchName"] = batch_name
+    if batch_id is not None:
+        payload["batchId"] = batch_id
+    response = http.post(
+        f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/move",
+        params={"api_key": api_key},
+        json=payload,
     )
     return _annotation_administration_response(response)
 
@@ -1481,13 +1531,23 @@ def _autolabel_response(response):
     return _json_response_or_raise(response)
 
 
+def _reference_examples_payload(image_ids):
+    """``referenceExamples``: each labeled image of the project the model sees, by its id."""
+    if image_ids is None:
+        return None
+    if isinstance(image_ids, str):
+        image_ids = [image_ids]
+    return [{"imageId": image_id} for image_id in image_ids]
+
+
 def list_autolabel_models(api_key, workspace_url):
     """Fetch the foundation-model catalog for hosted auto-labeling.
 
     Calls ``GET /:workspace/autolabel/models``. Returns ``{models: [...]}``
-    where each entry carries ``id``, ``name``, ``guidance``, ``ontologyFormat``,
-    ``creditsPerImage``, ``isDefault`` and per-workspace ``available`` (with an
-    ``unavailableReason`` when the plan blocks a model).
+    where each entry carries ``id``, ``name``, ``labelType``, ``guidance``,
+    ``projectTypes``, ``ontologyFormat``, ``creditsPerImage``, ``isDefault``
+    and per-workspace ``available`` (with an ``unavailableReason`` when the
+    plan blocks a model); ``Workspace.autolabel_models`` lists every field.
     """
     response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/models",
@@ -1505,6 +1565,7 @@ def preview_autolabel(
     image,
     ontology=None,
     confidence_threshold=None,
+    reference_examples=None,
 ):
     """Preview one image with a foundation model before starting a job.
 
@@ -1512,6 +1573,8 @@ def preview_autolabel(
     created and no credits are spent. ``image`` is
     ``{"type": "url" | "base64", "value": ...}`` and ``ontology`` is keyed by
     prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``reference_examples`` lists the ids of labeled images of the project the
+    model sees as examples (Label by Example); see ``Project.autolabel``.
     Returns
     ``{model, predictions, summary, blockErrors?}``.
     """
@@ -1520,6 +1583,8 @@ def preview_autolabel(
         payload["ontology"] = ontology
     if confidence_threshold is not None:
         payload["confidenceThreshold"] = confidence_threshold
+    if reference_examples is not None:
+        payload["referenceExamples"] = _reference_examples_payload(reference_examples)
     response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/autolabel/preview",
         params={"api_key": api_key},
@@ -1544,22 +1609,41 @@ def start_autolabel_job(
     model_options=None,
     existing_annotations=None,
     keypoint_confidence_threshold=None,
+    size_filter=None,
+    reference_examples=None,
+    workflow_id=None,
+    selected_output_name=None,
+    image_input_name=None,
+    input_values=None,
+    class_mapping=None,
 ):
     """Start a hosted auto-label job over a batch.
 
     Calls ``POST /:workspace/:project/autolabel``. ``model_type`` is sent
     as-is: a catalog id from ``list_autolabel_models`` (for example
-    ``gpt-6-astra-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
-    Roboflow model id in ``model_options["modelId"]``. ``ontology`` is keyed
-    by prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``gpt-6-2-sol-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
+    Roboflow model id in ``model_options["modelId"]``, or ``video-segment``
+    to label a batch of videos in an action-recognition project, or
+    ``workflow`` to run the saved Workflow whose URL slug is ``workflow_id``
+    (see ``Project.autolabel``). A Workflow job sends ``workspaceName`` (this
+    workspace), ``selectedOutputName``, ``classMapping`` (Workflow class to
+    project class) and ``confidenceThresholds`` with a threshold for every
+    class it maps to, and optionally ``imageInputName`` (the worker defaults
+    it to ``image``) and ``inputValues``. ``ontology`` is keyed by prompt:
+    ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
     The backend fans
     ``default_confidence`` out across the ontology when
     ``confidence_thresholds`` is omitted and defaults ``num_images_to_label``
     to the whole batch. ``existing_annotations`` is ``"replace"`` (the server
     default), ``"preserve"`` or ``"merge"``; see ``Project.autolabel``.
-    ``keypoint_confidence_threshold`` (0-1, keypoint-detection projects only)
-    is the lowest confidence a predicted keypoint needs to be saved as
-    visible; the server default is 0.6. Returns
+    ``keypoint_confidence_threshold`` (0-1, keypoint-detection projects
+    labeled with a trained keypoint model) is the lowest confidence a
+    predicted keypoint needs to be saved as visible; the server default is
+    0.6. ``size_filter`` is sent as ``sizeFilter``: any of ``minWidth``,
+    ``maxWidth``, ``minHeight`` and ``maxHeight`` in image pixels, e.g.
+    ``{"minWidth": 20, "maxWidth": 400}``. ``reference_examples`` lists the
+    ids of labeled images of the project the model sees as examples (Label by
+    Example), sent as ``referenceExamples``. Returns
     ``{jobId, annotationJobId, message}``.
 
     Raises:
@@ -1575,6 +1659,14 @@ def start_autolabel_job(
         "reviewerEmail": reviewer_email,
         "modelOptions": model_options,
         "keypointConfidenceThreshold": keypoint_confidence_threshold,
+        "sizeFilter": size_filter,
+        "referenceExamples": _reference_examples_payload(reference_examples),
+        "workflowId": workflow_id,
+        "workspaceName": workspace_url if workflow_id is not None else None,
+        "selectedOutputName": selected_output_name,
+        "imageInputName": image_input_name,
+        "inputValues": input_values,
+        "classMapping": class_mapping,
     }
     payload.update({key: value for key, value in optional.items() if value is not None})
     payload.update(existing_annotations_flags(existing_annotations))
@@ -1589,7 +1681,8 @@ def start_autolabel_job(
 def get_autolabel_job(api_key, workspace_url, job_id):
     """Fetch per-subjob status and progress for a hosted auto-label job.
 
-    Calls ``GET /:workspace/autolabel/jobs/:jobId``.
+    Calls ``GET /:workspace/autolabel/jobs/:jobId``. Video jobs add
+    progress fields; ``Workspace.autolabel_job`` lists them.
     """
     response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/jobs/{job_id}",

@@ -83,6 +83,7 @@ class TestAutolabelAdapters(unittest.TestCase):
             model_options={"modelId": "proj/3"},
             existing_annotations="merge",
             keypoint_confidence_threshold=0.7,
+            size_filter={"minWidth": 20, "maxWidth": 400},
         )
         self.assertEqual(
             mock_post.call_args.kwargs["json"],
@@ -99,6 +100,66 @@ class TestAutolabelAdapters(unittest.TestCase):
                 "preserveExistingAnnotations": True,
                 "mergeExistingAnnotations": True,
                 "keypointConfidenceThreshold": 0.7,
+                "sizeFilter": {"minWidth": 20, "maxWidth": 400},
+            },
+        )
+
+    @patch("roboflow.util.http.requests.post")
+    def test_reference_examples_are_sent_as_image_ids(self, mock_post):
+        mock_post.return_value = _response({"jobId": "job-1"})
+        image = {"type": "url", "value": "https://example.com/cat.jpg"}
+
+        rfapi.preview_autolabel(
+            "key", "ws", "proj", model_type="gemini-4-argon-boxes", image=image, reference_examples=["img-1", "img-2"]
+        )
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "modelType": "gemini-4-argon-boxes",
+                "image": image,
+                "referenceExamples": [{"imageId": "img-1"}, {"imageId": "img-2"}],
+            },
+        )
+
+        # One id on its own is one example, not one per character.
+        rfapi.start_autolabel_job(
+            "key", "ws", "proj", batch_id="batch-1", model_type="gemini-4-argon-boxes", reference_examples="img-1"
+        )
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {"batchId": "batch-1", "modelType": "gemini-4-argon-boxes", "referenceExamples": [{"imageId": "img-1"}]},
+        )
+
+    @patch("roboflow.util.http.requests.post")
+    def test_start_workflow_job_contract(self, mock_post):
+        mock_post.return_value = _response({"jobId": "job-1"})
+
+        rfapi.start_autolabel_job(
+            "key",
+            "ws",
+            "proj",
+            batch_id="batch-1",
+            model_type="workflow",
+            confidence_thresholds={"vehicle": 0.5},
+            workflow_id="vehicle-detector",
+            selected_output_name="predictions",
+            image_input_name="frame",
+            input_values={"confidence": 0.3},
+            class_mapping={"car": "vehicle"},
+        )
+        # The start route requires workspaceName on a Workflow job; it is the route's own workspace.
+        self.assertEqual(
+            mock_post.call_args.kwargs["json"],
+            {
+                "batchId": "batch-1",
+                "modelType": "workflow",
+                "confidenceThresholds": {"vehicle": 0.5},
+                "workflowId": "vehicle-detector",
+                "workspaceName": "ws",
+                "selectedOutputName": "predictions",
+                "imageInputName": "frame",
+                "inputValues": {"confidence": 0.3},
+                "classMapping": {"car": "vehicle"},
             },
         )
 

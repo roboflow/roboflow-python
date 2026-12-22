@@ -63,6 +63,7 @@ SUPPORTED_MODELS = (
     "paligemma2",
     "florence-2",
     "rfdetr",
+    "owlv2",
 )
 
 SUPPORTED_HUGGINGFACE_TYPES = (
@@ -456,7 +457,11 @@ def _process_model(
             f"It must start with a supported family: {', '.join(SUPPORTED_MODELS)}."
         )
 
-    if model_type.startswith(("paligemma", "paligemma2", "florence-2")):
+    if model_type == "owlv2":
+        return _process_owlv2(model_path, filename, build_dir)
+    elif model_type.startswith("owlv2"):
+        raise UnsupportedModelError("Use model_type='owlv2' for OWLv2 checkpoints.")
+    elif model_type.startswith(("paligemma", "paligemma2", "florence-2")):
         return _process_huggingface(model_type, model_path, build_dir)
     if model_type.startswith("yolonas"):
         return _process_yolonas(model_type, model_path, filename, build_dir)
@@ -543,7 +548,21 @@ def _load_checkpoint(torch_module: Any, checkpoint_path: Path, *, map_location: 
     kwargs: dict[str, Any] = {"weights_only": False}
     if map_location is not None:
         kwargs["map_location"] = map_location
-    return torch_module.load(checkpoint_path, **kwargs)
+    try:
+        return torch_module.load(checkpoint_path, **kwargs)
+    except ModuleNotFoundError as error:
+        # yolov5/v7/v9 checkpoints pickle their model classes by reference (models.yolo,
+        # utils.*), so unpickling only resolves when the training repository is
+        # importable. Raised bare, this surfaces as "No module named 'models'" with no
+        # indication that the checkpoint, not roboflow, is what needs the extra module.
+        raise ModelPackagingError(
+            f"Could not load {checkpoint_path}: the checkpoint references the module "
+            f"'{error.name}', which is not importable here. Checkpoints produced by the "
+            "yolov5, yolov7 and yolov9 training repositories store their model classes by "
+            "reference, so they can only be unpickled from an environment where that "
+            "repository is importable. Run the upload from the training repository's "
+            "directory, or add it to PYTHONPATH."
+        ) from error
 
 
 def _infer_yolo_size(model_instance: Any) -> str | None:
@@ -1085,6 +1104,46 @@ def _process_rfdetr(
         ],
     )
     return archive_path, model_type, warnings
+
+
+def _process_owlv2(model_path: Path, filename: str, build_dir: Path) -> tuple[Path, str, list[str]]:
+    tokenizer_files = {
+        "added_tokens.json",
+        "merges.txt",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.json",
+    }
+    optional = tokenizer_files | {
+        "config.json",
+        "preprocessor_config.json",
+        "processor_config.json",
+    }
+    files = {name: _resolve_within_source(model_path, name) for name in optional}
+    present = {name for name, path in files.items() if path.is_file()}
+    # The export job is the authority on these files, because uploads can bypass the SDK. The SDK
+    # repeats only the file-set rules, so that a doomed upload fails here and not in a remote job
+    # after a multi-gigabyte transfer. File contents are validated by the export job alone.
+    if present & tokenizer_files and (
+        "tokenizer_config.json" not in present
+        or not ("tokenizer.json" in present or {"vocab.json", "merges.txt"} <= present)
+    ):
+        raise MissingFileError(
+            "Provide a complete tokenizer override: tokenizer_config.json and either tokenizer.json "
+            "or both vocab.json and merges.txt. Omit all tokenizer files to use the standard OWLv2 tokenizer."
+        )
+    weights = _resolve_within_source(model_path, filename)
+    if not weights.is_file():
+        raise MissingFileError(
+            f"OWLv2 weights file '{weights}' was not found. Set filename to the checkpoint's relative path."
+        )
+    archive_path = build_dir / "roboflow_deploy.zip"
+    _write_zip(
+        archive_path,
+        [(weights, "weights.pt", True)] + [(path, name, False) for name, path in sorted(files.items())],
+    )
+    return archive_path, "owlv2", []
 
 
 def _process_huggingface(

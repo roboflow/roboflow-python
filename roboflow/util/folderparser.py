@@ -1,11 +1,11 @@
 import json
 import os
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from tqdm import tqdm
 
-from .image_utils import load_labelmap
+from . import image_utils
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".avif", ".heic"}
 ANNOTATION_EXTENSIONS = {".txt", ".json", ".xml", ".csv", ".jsonl"}
@@ -88,7 +88,10 @@ def _describe_file(f):
     name = f.split("/")[-1]
     dirname = os.path.dirname(f)
     fullkey, extension = os.path.splitext(f)
-    fullkey2 = fullkey.replace("/labels", "").replace("/images", "")
+    # Use case-insensitive replacement to support various directory naming conventions
+    # (e.g., "Images", "images", "IMAGES", "Labels", "labels", "LABELS")
+    fullkey2 = re.sub(r"/labels", "", fullkey, flags=re.IGNORECASE)
+    fullkey2 = re.sub(r"/images", "", fullkey2, flags=re.IGNORECASE)
     key = os.path.splitext(name)[0]
     return {
         "file": f,
@@ -110,6 +113,23 @@ def _map_annotations_to_images_1to1(images, annotations):
             image["annotationfile"] = ann
             countmapped += 1
     if countmapped > 0:
+        # Mixed YOLO layouts can have both adjacent and mirrored labels. Only
+        # pair explicit labels/images directories; never reuse an exact match.
+        image_counts = Counter(i["fullkey"] for i in images)
+        mirrors = defaultdict(list)
+        for ann in annotations:
+            key = ann["fullkey"]
+            if ann["extension"] != ".txt" or key in imgmap:
+                continue
+            candidates = [
+                key[: match.start()] + "/images" + key[match.end() :] for match in re.finditer(r"/labels(?=/)", key)
+            ]
+            matches = [candidate for candidate in candidates if candidate in imgmap]
+            if len(matches) == 1:
+                mirrors[matches[0]].append(ann)
+        for key, labels in mirrors.items():
+            if image_counts[key] == 1 and len(labels) == 1:
+                imgmap[key].setdefault("annotationfile", labels[0])
         return True
     imgmap = {i["fullkey2"]: i for i in images}
     for ann in annotations:
@@ -252,8 +272,8 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             annotations_for_image = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
             _annotation["rawText"] = json.dumps(
                 {
-                    "info": parsed["info"],
-                    "licenses": parsed["licenses"],
+                    "info": parsed.get("info", {}),
+                    "licenses": parsed.get("licenses", []),
                     "categories": parsed["categories"],
                     "images": [imgReference],
                     "annotations": annotations_for_image or [fake_annotation],
@@ -300,6 +320,7 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
 def _loadAnnotations(folder, annotations):
     valid_extensions = {".json", ".csv", ".jsonl"}
     annotations = [a for a in annotations if a["extension"] in valid_extensions]
+    annotations = [a for a in annotations if a["extension"] != ".csv" or _is_annotation_csv(folder, a)]
     for ann in annotations:
         extension = ann["extension"]
         if extension == ".json":
@@ -317,6 +338,19 @@ def _loadAnnotations(folder, annotations):
             ann["parsed"] = parsed
             ann["parsedType"] = parsed.get("type", "csv")
     return annotations
+
+
+def _is_annotation_csv(folder, ann):
+    # _classes.csv holds multi-label classification. The rows of any other CSV go to the server, whose CSV
+    # parser reads boxes only from rows of six or more columns: a narrower CSV, like a table of image metadata,
+    # holds no annotations.
+    if ann["name"] == "_classes.csv":
+        return True
+    with open(f"{folder}{ann['file']}") as f:
+        columns = len(f.readline().split(","))
+    if columns < 6:
+        print(f"warning: skipping {ann['file']}: annotation CSVs have at least six columns")
+    return columns >= 6
 
 
 def _read_jsonl(path):
@@ -376,17 +410,21 @@ def _map_labelmaps_to_annotations(annotations, labelmaps):
     for ann in annotations:
         labelmap = labelmapmap.get(ann["dirname"]) or rootLabelmap
         if labelmap:
+            if "error" in labelmap:
+                raise labelmap["error"]
             ann["labelmap"] = labelmap["labelmap"]
 
 
 def _load_labelmaps(folder, labelmaps):
     for labelmap in labelmaps:
         try:
-            labelmap["labelmap"] = load_labelmap(f"{folder}{labelmap['file']}")
+            labelmap["labelmap"] = image_utils.load_labelmap(f"{folder}{labelmap['file']}")
+        except image_utils.AmbiguousLabelMapError as error:
+            # Ignore unrelated YAML files, but fail if this map is selected.
+            labelmap["error"] = error
         except Exception:
-            # raise Exception(f"failed to load labelmap {labelmap['file']}")
             pass
-    return [lm for lm in labelmaps if lm.get("labelmap")]
+    return [lm for lm in labelmaps if lm.get("labelmap") or "error" in lm]
 
 
 def _decide_split(images):

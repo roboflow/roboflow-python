@@ -5,19 +5,20 @@ import sys
 import time
 import warnings
 from datetime import datetime
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import filetype
 
 from roboflow.adapters import rfapi
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError
-from roboflow.config import API_URL, DEMO_KEYS
+from roboflow.config import API_URL, DEMO_KEYS, TYPE_ORIENTED_OBJECT_DETECTION
 from roboflow.core.version import Version
 from roboflow.util import http
 from roboflow.util.autolabel_utils import Ontology as _AutolabelOntology
 from roboflow.util.autolabel_utils import image_payload as _autolabel_image_payload
 from roboflow.util.autolabel_utils import ontology_payload as _autolabel_ontology_payload
 from roboflow.util.autolabel_utils import resolve_model as _resolve_autolabel_model
+from roboflow.util.autolabel_utils import resolve_workflow as _resolve_autolabel_workflow
 from roboflow.util.general import Retry
 from roboflow.util.image_utils import load_labelmap
 from roboflow.util.search_utils import normalize_media_types
@@ -267,19 +268,26 @@ class Project:
         plot_in_notebook=False,
     ):
         """
-        Ask the Roboflow API to train a previously exported version's dataset.
+        Generate a dataset version and ask the Roboflow API to train it.
 
         Args:
+            new_version_settings: Version generation settings. When omitted, enable
+                auto-orient and resize to 640x640. Oriented object detection projects
+                preserve the aspect ratio with black padding; other project types
+                use Stretch. Explicit settings are passed through unchanged.
             speed: Whether to train quickly or accurately. Note: accurate training is a paid feature. Default speed is `fast`.
             checkpoint: A string representing the checkpoint to use while training
-            plot: Whether to plot the training loss curve. Default is False.
+            plot_in_notebook: Whether to plot the training loss curve. Defaults to False and is unavailable for oriented object detection.
 
         Returns:
-            True
+            The trained model.
 
         Raises:
             RuntimeError: If the Roboflow API returns an error with a helpful JSON body
             HTTPError: If the Network/Roboflow API fails and does not return JSON
+            RoboflowError: If oriented object detection training cannot be started or completed.
+            ValueError: If notebook plotting is requested for oriented object detection.
+            TimeoutError: If the oriented object detection export is still preparing.
 
         Example:
             >>> import roboflow
@@ -288,25 +296,36 @@ class Project:
 
             >>> project = rf.workspace().project("PROJECT_ID")
 
-            >>> version = project.version(1)
-
-            >>> version.train()
+            >>> model = project.train()
         """  # noqa: E501 // docs
+
+        oriented = self.type == TYPE_ORIENTED_OBJECT_DETECTION
+        if oriented and plot_in_notebook:
+            raise ValueError("Notebook plotting is unavailable for oriented object detection training.")
 
         if new_version_settings is None:
             new_version_settings = {
                 "preprocessing": {
                     "auto-orient": True,
-                    "resize": {"width": 640, "height": 640, "format": "Stretch to"},
+                    "resize": {
+                        "width": 640,
+                        "height": 640,
+                        "format": "Fit (black edges) in" if oriented else "Stretch to",
+                    },
                 },
                 "augmentation": {},
             }
 
-        new_version = self.generate_version(settings=new_version_settings)
-        new_version = self.version(new_version)
-        new_model = new_version.train(speed=speed, checkpoint=checkpoint, plot_in_notebook=plot_in_notebook)
-
-        return new_model
+        version_number = self.generate_version(settings=new_version_settings)
+        try:
+            version = self.version(version_number)
+            return version.train(speed=speed, checkpoint=checkpoint, plot_in_notebook=plot_in_notebook)
+        except rfapi.RoboflowError as error:
+            if not oriented:
+                raise
+            raise rfapi.RoboflowError(
+                f"Dataset version {version_number} was created. {error}", status_code=error.status_code
+            ) from error
 
     def version(self, version_number: int, local: Optional[str] = None):
         """
@@ -518,7 +537,6 @@ class Project:
             tag_names = []
 
         t0 = time.time()
-        upload_retry_attempts = 0
         retry = Retry(num_retry_uploads, ImageUploadError)
 
         try:
@@ -536,14 +554,13 @@ class Project:
                 metadata=metadata,
                 **kwargs,
             )
-            upload_retry_attempts = retry.retries
         except ImageUploadError as e:
-            e.retries = upload_retry_attempts
+            e.retries = retry.retries
             raise e
 
         upload_time = time.time() - t0
 
-        return image, upload_time, upload_retry_attempts
+        return image, upload_time, retry.retries
 
     def save_annotation(
         self,
@@ -569,7 +586,6 @@ class Project:
         project_url = self.id.rsplit("/")[1]
         annotation_name, annotation_str = self._annotation_params(annotation_path)
         t0 = time.time()
-        upload_retry_attempts = 0
         retry = Retry(num_retry_uploads, AnnotationSaveError)
 
         try:
@@ -586,14 +602,13 @@ class Project:
                 overwrite=annotation_overwrite,
                 add_to_dataset=add_to_dataset,
             )
-            upload_retry_attempts = retry.retries
         except AnnotationSaveError as e:
-            e.retries = upload_retry_attempts
+            e.retries = retry.retries
             raise
 
         upload_time = time.time() - t0
 
-        return annotation, upload_time, upload_retry_attempts
+        return annotation, upload_time, retry.retries
 
     def annotate_video_segments(
         self,
@@ -1096,6 +1111,63 @@ class Project:
             target_batch_id=target_batch_id,
         )
 
+    def move_images_to_batch(
+        self,
+        batch_name: Optional[str] = None,
+        batch_id: Optional[str] = None,
+        image_ids: Optional[List[str]] = None,
+        tag: Optional[str] = None,
+    ) -> Dict:
+        """Move unassigned images into an annotation batch, from whichever batch holds them.
+
+        Select the images with exactly one of ``image_ids`` or ``tag``, and the target with
+        exactly one of ``batch_name`` (created if no batch has that name) or ``batch_id``.
+        One call moves at most 1000 images: a longer ``image_ids`` list is refused here, and a
+        tag carried by more than 1000 images in the project, or 20000 in the workspace, is
+        refused by the API before any image moves. Images in an annotation job, in the dataset
+        or already in the target batch stay where they are and count as skipped; a call that
+        would move nothing is refused by the API.
+
+        Args:
+            batch_name (str): name of the target batch, at most 200 characters; reused if it
+                exists, created otherwise
+            batch_id (str): ID of an existing target batch
+            image_ids (list[str]): IDs of the images to move, at most 1000
+            tag (str): move every image in the project carrying this tag, at most 1000
+
+        Returns:
+            dict: ``{"batchId", "batchName", "moved", "skipped"}``; ``moved`` and ``skipped``
+            are counts, ``skipped`` being selected images left where they were
+
+        Raises:
+            ValueError: if the exactly-one rules above are broken
+            RoboflowError: if the API rejects the request
+
+        Example:
+            >>> project.move_images_to_batch(batch_name="serial-0042", tag="serial-0042")
+        """
+        if (image_ids is None) == (tag is None):
+            raise ValueError("Pass exactly one of image_ids or tag.")
+        if image_ids is not None and not image_ids:
+            raise ValueError("image_ids cannot be empty.")
+        if image_ids is not None and len(image_ids) > rfapi.MAX_MOVE_TO_BATCH_IMAGES:
+            raise ValueError(f"At most {rfapi.MAX_MOVE_TO_BATCH_IMAGES} image_ids can be moved in one call.")
+        if tag is not None and not tag.strip():
+            raise ValueError("tag cannot be empty.")
+        if (batch_name is None) == (batch_id is None):
+            raise ValueError("Pass exactly one of batch_name or batch_id.")
+        if not (batch_name or batch_id or "").strip():
+            raise ValueError("batch_name or batch_id cannot be empty.")
+        return rfapi.move_images_to_batch(
+            self.__api_key,
+            self.__workspace,
+            self.__project_name,
+            batch_name=batch_name,
+            batch_id=batch_id,
+            image_ids=list(image_ids) if image_ids is not None else None,
+            tag=tag,
+        )
+
     def delete_annotation_batch(self, batch_id: str, permanent: bool = False) -> Dict:
         """Delete a batch, retaining its images as unassigned unless permanent is true."""
         return rfapi.delete_annotation_batch(
@@ -1326,8 +1398,11 @@ class Project:
         image: str,
         ontology: Optional[_AutolabelOntology] = None,
         confidence_threshold: Optional[float] = None,
+        reference_examples: Optional[List[str]] = None,
     ) -> Dict:
         """Preview one image with a foundation model before starting an auto-label job.
+
+        Image models only: ``video-segment`` has no preview.
 
         Previews are free: no job is created and no credits are spent. Use it to
         compare the candidates from ``Workspace.autolabel_models()`` on a sample
@@ -1335,7 +1410,7 @@ class Project:
 
         Args:
             model: Foundation model id from ``Workspace.autolabel_models()``
-                (e.g. ``"gpt-6-astra-boxes"``, ``"sam3-rle"``, ``"gemini-3-8-flash-boxes"``).
+                (e.g. ``"gpt-6-2-sol-boxes"``, ``"sam3-rle"``, ``"gemini-4-argon-keypoints"``).
             image: HTTPS URL, local file path, or base64-encoded image.
             ontology: ``{"text prompt": "class name"}`` -- keyed by prompt, so
                 several prompts can share one class
@@ -1343,13 +1418,17 @@ class Project:
                 names prompts each class with its own name. Defaults to the
                 dataset's own classes.
             confidence_threshold: Detection threshold between 0.0 and 1.0
-                (sam3 only; other models report fixed confidence).
+                (sam3 only; other models ignore it).
+            reference_examples: Label by Example: ids of labeled images of this
+                project the model sees as examples, as ``Project.autolabel``
+                takes them, to check them on a sample before the job.
 
         Returns:
             Dict: ``{model, predictions, summary, blockErrors?}``. ``summary.byClass``
             carries per-class counts and max confidence, and
             ``summary.classesWithNoDetections`` lists requested classes the model
-            did not find.
+            did not find. A keypoint model's predictions carry each instance's
+            ``keypoints``, named after the vertices of the project's class skeletons.
         """
         return rfapi.preview_autolabel(
             self.__api_key,
@@ -1359,6 +1438,7 @@ class Project:
             image=_autolabel_image_payload(image),
             ontology=_autolabel_ontology_payload(ontology),
             confidence_threshold=confidence_threshold,
+            reference_examples=reference_examples,
         )
 
     def autolabel(
@@ -1376,19 +1456,54 @@ class Project:
         preserve_existing_annotations: Optional[bool] = None,
         existing_annotations: Optional[str] = None,
         keypoint_confidence_threshold: Optional[float] = None,
+        size_filter: Optional[Dict[str, float]] = None,
+        class_mapping: Optional[Dict[str, str]] = None,
+        workflow_output: Optional[str] = None,
+        workflow_inputs: Optional[Dict[str, Any]] = None,
+        workflow_image_input: Optional[str] = None,
+        reference_examples: Optional[List[str]] = None,
     ) -> Dict:
-        """Start a hosted auto-label job over a batch of images.
+        """Start a hosted auto-label job over a batch of images, or of videos.
+
+        With ``model_type="workflow"``, a saved Workflow labels the batch:
+        ``model`` is its URL slug (the URL column of ``roboflow workflow list``,
+        the ``workflow_id`` in its deploy code). Name the Workflow output that
+        holds the predictions in ``workflow_output`` and map the classes it
+        outputs to project classes in ``class_mapping``; only mapped classes are
+        saved. ``ontology`` does not apply. Every project class the mapping
+        writes gets ``confidence`` (0.5 when omitted), or set them one by one
+        in ``confidence_thresholds``. The job runs the Workflow's published
+        version, not its draft.
+
+        Keypoint-detection projects are labeled with a trained keypoint model
+        (``model_type="roboflow"``) or with a model from
+        ``Workspace.autolabel_models()`` whose ``projectTypes`` include
+        ``keypoint-detection`` (e.g. ``"gemini-4-argon-keypoints"``), which places
+        the keypoints of each class's skeleton. Classes without a skeleton in the
+        project get no labels, and a job where no class has one is refused.
+
+        Action-recognition projects label a batch of videos with
+        ``model="video-segment"`` (not listed by ``Workspace.autolabel_models()``).
+        The job labels every video in the batch (the server refuses a batch of
+        more than 50 videos) and replaces each video's existing segments; a
+        video that has frame annotations is left unchanged. Only ``ontology``, ``model_options={"sampleFps": n}``
+        and ``reviewer_email`` apply; the server refuses the image-only
+        options and ``existing_annotations="preserve"`` or ``"merge"``.
 
         Args:
-            batch_id: Source batch containing the images to auto-label.
+            batch_id: Source batch containing the images (or videos) to auto-label.
             model: For ``model_type="foundational"``, a model id from
-                ``Workspace.autolabel_models()`` (e.g. ``"gpt-6-astra-boxes"``,
-                ``"sam3-rle"``, ``"sam3-polygon"``, ``"gemini-3-8-flash-boxes"``). For
+                ``Workspace.autolabel_models()`` (e.g. ``"gpt-6-2-sol-boxes"``,
+                ``"gpt-6-1-terra-boxes"``, ``"sam3-rle"``, ``"sam3-polygon"``,
+                ``"gemini-4-argon-keypoints"``), or ``"video-segment"`` on an
+                action-recognition project. For
                 ``model_type="roboflow"``, a Roboflow model id such as
-                ``"project-slug/3"`` or ``"workspace-slug/model-id"``.
+                ``"project-slug/3"`` or ``"workspace-slug/model-id"``. For
+                ``model_type="workflow"``, the URL slug of a saved Workflow in
+                this workspace.
             model_type: ``"foundational"`` (hosted foundation model, sent as-is;
-                the backend resolves catalog ids) or ``"roboflow"`` (a
-                Roboflow-trained model).
+                the backend resolves catalog ids), ``"roboflow"`` (a
+                Roboflow-trained model) or ``"workflow"`` (a saved Workflow).
             ontology: ``{"text prompt": "class name"}`` -- keyed by prompt, not
                 by class, so several prompts can collapse onto one output class
                 (``{"kitten": "cat", "tabby": "cat"}`` labels both as ``cat``).
@@ -1397,17 +1512,30 @@ class Project:
                 prompts are sent to the model; for ``ontologyFormat="classes"``
                 only the class names are used. Defaults to the dataset's classes
                 (or the trained model's classes for ``model_type="roboflow"``).
+                For ``"video-segment"``, the key is the action description the
+                model reads (``{"a person jumps": "jump"}``), one description
+                per class; every class must already exist in the project, and a
+                class given by its own name
+                (or in a list) uses the project's saved class description.
             num_images: Number of images from the batch to label. Defaults to
                 the whole batch.
             confidence: Confidence threshold applied to every class (mirrors
                 the UI slider). Ignored when ``confidence_thresholds`` is set.
+                When both are omitted, a model that lists a
+                ``defaultConfidenceThreshold`` in ``Workspace.autolabel_models()``
+                starts every class at it, and a Workflow job starts every
+                mapped class at 0.5.
             confidence_thresholds: Per-class threshold override, e.g.
-                ``{"cat": 0.5, "dog": 0.6}``.
+                ``{"cat": 0.5, "dog": 0.6}``. For a Workflow job, keyed by
+                project class, with an entry for every class
+                ``class_mapping`` maps to.
             run_nms: Whether to run non-max suppression (server default: True).
             reviewer_email: Reviewer for the resulting annotation job. Must be a
                 workspace member; defaults to the workspace owner.
             model_options: Model-specific options, e.g.
-                ``{"outputFormat": "polygon"}`` for segmentation output.
+                ``{"outputFormat": "polygon"}`` for segmentation output. For
+                ``"video-segment"``, only ``{"sampleFps": n}``: the frames per
+                second the model sees, from 0.5 to 12 (server default 8).
             preserve_existing_annotations: Deprecated, use
                 ``existing_annotations="preserve"``. ``True`` is the same as
                 that mode; ``existing_annotations`` wins when both are set.
@@ -1425,16 +1553,80 @@ class Project:
                 1, a predicted keypoint needs to be saved as visible; points
                 below it are saved as not visible. The server default is 0.6.
                 ``confidence`` / ``confidence_thresholds`` still decide which
-                instances are kept.
+                instances are kept. The keypoint models from
+                ``Workspace.autolabel_models()`` ignore it: they save a keypoint
+                they see as visible, one they mark hidden as occluded, and one
+                they cannot place as not visible.
+            size_filter: Drop detections whose box is outside these sizes, in
+                image pixels: any of ``minWidth``, ``maxWidth``, ``minHeight``
+                and ``maxHeight``, each inclusive, e.g.
+                ``{"minWidth": 20, "maxWidth": 400}``. A polygon, mask or
+                keypoint instance is measured by the box around it.
+                Classification projects ignore it, and the server refuses a
+                minimum above its maximum (``INVALID_SIZE_FILTER``).
+            class_mapping: Workflow jobs only, required. Maps each class the
+                Workflow outputs to the project class it is saved as, e.g.
+                ``{"car": "vehicle", "truck": "vehicle"}``. Classes the
+                Workflow outputs that are not in it are dropped.
+            workflow_output: Workflow jobs only, required. The name of the
+                Workflow output that holds the predictions, e.g.
+                ``"predictions"``.
+            workflow_inputs: Workflow jobs only. Values for the Workflow's
+                other inputs, by input name, e.g. ``{"confidence": 0.3}``.
+            workflow_image_input: Workflow jobs only. The Workflow input that
+                takes the image (server default: ``"image"``).
+            reference_examples: Label by Example: ids of up to 10 labeled
+                images of this project, which the model sees with their boxes
+                of the job's classes before every image it labels, e.g.
+                ``["image-id-1", "image-id-2"]`` (the ``id`` of an image from
+                ``search(class_name="umbrella", in_dataset=True)``). Each must be
+                in the project's dataset, not only in a batch or in review, and
+                have at least one box of those classes. Only the models with
+                ``takesReferenceExamples`` in ``Workspace.autolabel_models()``
+                take them, on object- and keypoint-detection projects. The
+                server refuses an image the project does not have
+                (``REFERENCE_EXAMPLE_NOT_FOUND``), and examples for any other
+                model or with more than one prompt for a class in ``ontology``
+                (``INVALID_REFERENCE_EXAMPLES``).
 
         Returns:
             Dict: ``{jobId, annotationJobId, message}``. Poll progress with
             ``autolabel_job(jobId)``.
 
+        Raises:
+            ValueError: an unknown ``model_type``, a Workflow job without
+                ``workflow_output`` or ``class_mapping``, or a Workflow option
+                on another model type.
+
         Example:
-            >>> job = project.autolabel("batch-id", model="gpt-6-astra-boxes",
-            ...                         ontology={"a cat": "cat", "a dog": "dog"})
+            >>> job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes",
+            ...                         ontology={"a cat": "cat", "a dog": "dog"},
+            ...                         size_filter={"minWidth": 20, "minHeight": 20})
             >>> project.autolabel_job(job["jobId"])["status"]
+
+            Place the class skeletons on a keypoint-detection project:
+
+            >>> job = project.autolabel("batch-id", model="gemini-4-argon-keypoints")
+
+            Show the model labeled images of the project (Label by Example):
+
+            >>> job = project.autolabel("batch-id", model="gemini-4-argon-boxes",
+            ...                         ontology={"a green umbrella": "umbrella"},
+            ...                         reference_examples=["image-id-1", "image-id-2"])
+
+            Label a batch of videos in an action-recognition project:
+
+            >>> job = project.autolabel("video-batch-id", model="video-segment",
+            ...                         ontology={"a person jumps": "jump"},
+            ...                         model_options={"sampleFps": 2})
+
+            Label with a saved Workflow, keeping two of its classes as ``vehicle``:
+
+            >>> job = project.autolabel("batch-id", model="vehicle-detector",
+            ...                         model_type="workflow",
+            ...                         workflow_output="predictions",
+            ...                         class_mapping={"car": "vehicle", "truck": "vehicle"},
+            ...                         confidence=0.4)
         """
         if preserve_existing_annotations is not None:
             replacement = "preserve" if preserve_existing_annotations else "replace"
@@ -1447,6 +1639,16 @@ class Project:
             if existing_annotations is None and preserve_existing_annotations:
                 existing_annotations = "preserve"
         wire_model_type, model_options = _resolve_autolabel_model(model, model_type, model_options)
+        confidence_thresholds, workflow = _resolve_autolabel_workflow(
+            model,
+            model_type,
+            workflow_output=workflow_output,
+            class_mapping=class_mapping,
+            workflow_inputs=workflow_inputs,
+            workflow_image_input=workflow_image_input,
+            confidence=confidence,
+            confidence_thresholds=confidence_thresholds,
+        )
         return rfapi.start_autolabel_job(
             self.__api_key,
             self.__workspace,
@@ -1462,10 +1664,16 @@ class Project:
             model_options=model_options,
             existing_annotations=existing_annotations,
             keypoint_confidence_threshold=keypoint_confidence_threshold,
+            size_filter=size_filter,
+            reference_examples=reference_examples,
+            **workflow,
         )
 
     def autolabel_job(self, job_id: str) -> Dict:
-        """Get status and per-subjob progress for an auto-label job started with ``autolabel``."""
+        """Get status and progress for an auto-label job started with ``autolabel``.
+
+        See ``Workspace.autolabel_job`` for the response fields, including video jobs.
+        """
         return rfapi.get_autolabel_job(self.__api_key, self.__workspace, job_id)
 
     def get_batches(self) -> Dict:

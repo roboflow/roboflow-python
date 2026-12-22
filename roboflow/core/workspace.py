@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import glob
 import json
+import math
 import os
 import sys
 import tempfile
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from roboflow.core.device import Device
     from roboflow.core.model_eval import ModelEval
     from roboflow.core.workflow_evals import WorkflowEvals
+    from roboflow.util.prediction import Prediction
 
 
 class Workspace:
@@ -376,21 +378,20 @@ class Workspace:
         first_stage_model_version: int = 0,
         second_stage_model_name: str = "",
         second_stage_model_version: int = 0,
-    ) -> List[dict]:
-        """
-        For each prediction in a first stage detection, perform detection with the second stage model
+    ) -> List[Prediction]:
+        """Classify each object found by the first-stage detector.
 
         Args:
-            image (str): name of the image to be processed
-            first_stage_model_name (str): name of the first stage detection model
-            first_stage_model_version (int): version number for the first stage model
-            second_stage_mode (str): name of the second stage detection model
-            second_stage_model_version (int): version number for the second stage model
+            image (str): Path to the input image.
+            first_stage_model_name (str): Object detection project name.
+            first_stage_model_version (int): Detector version.
+            second_stage_model_name (str): Classification project name.
+            second_stage_model_version (int): Classifier version.
 
         Returns:
-            # TODO: fix docs
-            dict: a json obj containing the results of the second stage detection
-        """  # noqa: E501 // docs
+            One classification prediction per detection, in detection order. The
+            temporary crop files referenced by the predictions are removed on return.
+        """
         from PIL import Image
 
         results = []
@@ -404,37 +405,23 @@ class Workspace:
         stage_two_project = self.project(second_stage_model_name)
         stage_two_model = stage_two_project.version(second_stage_model_version).model
 
-        print(self.project(first_stage_model_name))
+        print(stage_one_project)
 
         # perform first inference
         predictions = stage_one_model.predict(image)  # type: ignore[attribute-error]
 
-        if stage_one_project.type == "object-detection" and stage_two_project == "classification":
-            # interact with each detected object from stage one inference results
-            for boundingbox in predictions:
-                # rip bounding box coordinates from json1
-                # note: infer returns center points of box as (x,y) and width, height
-                # ----- but pillow crop requires the top left and bottom right points to crop  # noqa: E501 // docs
-                box = (
-                    boundingbox["x"] - boundingbox["width"] / 2,
-                    boundingbox["y"] - boundingbox["height"] / 2,
-                    boundingbox["x"] + boundingbox["width"] / 2,
-                    boundingbox["y"] + boundingbox["height"] / 2,
-                )
-
-                # create a new cropped image using the first stage prediction coordinates (for each box!)  # noqa: E501 // docs
-                croppedImg = pil_image.crop(box)
-                croppedImg.save("./temp.png")
-
-                # capture results of second stage inference from cropped image
-                results.append(stage_two_model.predict("./temp.png")[0])  # type: ignore[attribute-error]
-
-            # delete the written image artifact
-            try:
-                os.remove("./temp.png")
-            except FileNotFoundError:
-                print("no detections")
-
+        if stage_one_project.type == "object-detection" and stage_two_project.type == "classification":
+            with tempfile.TemporaryDirectory() as crop_dir:
+                crop_path = os.path.join(crop_dir, "crop.png")
+                for boundingbox in predictions:
+                    # Round each extent once: independently rounding half-pixel edges
+                    # can collapse a one-pixel detection into an empty crop.
+                    width = max(1, round(boundingbox["width"]))
+                    height = max(1, round(boundingbox["height"]))
+                    left = math.floor(boundingbox["x"] - (width - 1) / 2)
+                    top = math.floor(boundingbox["y"] - (height - 1) / 2)
+                    pil_image.crop((left, top, left + width, top + height)).save(crop_path)
+                    results.append(stage_two_model.predict(crop_path)[0])  # type: ignore[attribute-error]
         else:
             print(
                 "please use an object detection model for the first stage--can only"
@@ -592,7 +579,7 @@ class Workspace:
                     annotation_overwrite=annotation_overwrite,
                 )
                 print(f"Uploading zip to Roboflow (task_id={init['taskId']})...")
-                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path)
+                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path, init.get("requiredHeaders") or {})
 
                 if not wait:
                     print(f"Zip uploaded; not waiting for processing. task_id={init['taskId']}")
@@ -1756,16 +1743,28 @@ class Workspace:
         List the foundation models available for hosted auto-labeling in this workspace.
 
         Returns ``{models: [...]}``. Each entry's ``id`` (e.g.
-        ``gpt-6-astra-boxes``, ``sam3-rle``, ``gemini-3-8-flash-boxes``) is a valid
-        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``.
-        Entries carry ``guidance`` on when to prefer each model, the
-        ``projectTypes`` they support, ``ontologyFormat``, ``creditsPerImage``,
-        ``isDefault``, and ``available`` with an ``unavailableReason`` when the
-        workspace plan blocks a model.
+        ``gpt-6-2-sol-boxes``, ``sam3-rle``, ``gemini-4-argon-keypoints``) is a valid
+        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``;
+        an id in its ``aliases`` works too. Entries carry ``name``,
+        ``labelType`` (e.g. ``"Keypoint labels"``), ``guidance`` on when to
+        prefer each model, the ``projectTypes`` they label (``None`` means every
+        type but ``excludedProjectTypes``), ``multilabel`` on classification
+        models (which label mode they take), ``outputFormat``,
+        ``ontologyFormat``, ``fixedConfidence``, ``defaultConfidenceThreshold``
+        when a job starts at one, ``minClasses`` / ``maxClasses`` when the
+        model limits the class count, ``creditsPerImage``, ``isDefault``,
+        ``takesReferenceExamples`` when the model takes labeled examples (the
+        ``reference_examples`` of ``Project.autolabel``), and ``available``
+        with an ``unavailableReason`` when the workspace plan blocks a model.
 
         Example:
             >>> for m in ws.autolabel_models()["models"]:
             ...     print(m["id"], m["available"])
+
+            The models that label a keypoint-detection project:
+
+            >>> [m["id"] for m in ws.autolabel_models()["models"]
+            ...  if "keypoint-detection" in (m["projectTypes"] or [])]
         """
         return rfapi.list_autolabel_models(self.__api_key, self.url)
 
@@ -1773,8 +1772,26 @@ class Workspace:
         """
         Get status and per-subjob progress for a hosted auto-label job.
 
+        The job ``status`` goes ``pending`` -> ``processing_completion`` ->
+        ``done``; the annotation job (``annotationJobId``) then waits for review.
+
+        Video jobs (``model="video-segment"``) also carry ``mediaType: "video"``,
+        ``classes`` (``[{name, description?}]``), ``sampling``
+        (``{sampleFps, windowSeconds, overlapSeconds}``), ``framesPlanned``,
+        ``framesSampled`` and ``videos``: one entry per video id with
+        ``status`` (``pending``, ``done`` or ``failed``), ``windows`` and, as
+        the video progresses, ``framesSeen``, ``segments``, ``windowsFailed``,
+        ``unanalysedIntervals`` or ``error``. ``preserved: true`` means the
+        video had frame annotations, so the job wrote no segments to it;
+        ``truncated: true`` means the job kept only the longest segments.
+        ``numImages`` counts the videos.
+
         Args:
             job_id: the ``jobId`` returned by ``Project.autolabel``.
+
+        Example:
+            >>> job = ws.autolabel_job(job_id)
+            >>> job["status"], job.get("framesSampled"), job.get("framesPlanned")
         """
         return rfapi.get_autolabel_job(self.__api_key, self.url, job_id)
 

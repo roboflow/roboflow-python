@@ -6,6 +6,101 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Auto Label with a saved Workflow:
+  `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
+  and `roboflow autolabel start --model-type workflow --workflow-output
+  predictions --class-mapping '{"car": "vehicle"}'`. `model` is the
+  Workflow's URL, `class_mapping` maps each class it outputs to a project
+  class (classes left out are dropped), and every mapped class starts at
+  `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
+  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs
+  ([#594](https://github.com/roboflow/roboflow-python/pull/594)).
+- Label by Example:
+  `Project.autolabel("batch-id", model="gemini-4-argon-boxes", reference_examples=["image-id-1", "image-id-2"])`
+  and `roboflow autolabel start --reference-example image-id-1
+  --reference-example image-id-2` show the model up to 10 labeled images of
+  the project, with their boxes of the job's classes, before every image it
+  labels. `Project.autolabel_preview` and `roboflow autolabel preview` take
+  them too, and `roboflow autolabel models` marks the models that take them
+  (`takesReferenceExamples` in `Workspace.autolabel_models()`)
+  ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
+
+### Fixed
+
+- For directory uploads, `upload_dataset` now infers each image's split from
+  the outermost directory with a recognized split name, such as `test/`,
+  `validation/` or `train_set/`. A class folder or filename inside it can no
+  longer override the split. For example, `test/train/1.jpg` stays in the test
+  split with the class `train`. A name like `train_v2/` doesn't qualify, so
+  `train_v2/test/1.jpg` goes to test.
+  If no directory matches, split names count only at the start of a word.
+  `my_test/`, `myTest/` and `valid_001.jpg` still match, while `latest/`,
+  `invalid/` and `mytest/` now default to train
+  ([#576](https://github.com/roboflow/roboflow-python/pull/576)).
+
+## 1.7.5
+
+### Added
+
+- Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
+  See [Upload a custom OWLv2 model](docs/owlv2-upload.md)
+  ([#569](https://github.com/roboflow/roboflow-python/pull/569)).
+- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
+  `roboflow autolabel start --min-width 20 --max-width 400` (also
+  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's `sizeFilter`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- `roboflow autolabel models` shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Changed
+
+- The Auto Label docs cover keypoint-detection projects labeled by the
+  catalog's keypoint models (ex: `gemini-4-argon-keypoints`), which place each
+  class skeleton's keypoints and ignore `keypoint_confidence_threshold`, and
+  use current model ids in their examples: `gpt-6-astra-boxes` still runs but
+  is no longer listed by `Workspace.autolabel_models()`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Fixed
+
+- `Project.train()` uses aspect-preserving resize with black padding by default
+  for oriented object detection. `Version.train()` uses server-side export
+  preparation for oriented object detection and returns the run's `TrainedModel`.
+  Use `Version.create_training()` to start a run and track it separately
+  ([#590](https://github.com/roboflow/roboflow-python/pull/590)).
+
+## 1.7.4
+
+### Added
+
+- Move existing images into an annotation batch, by image IDs or by tag.
+  `Project.move_images_to_batch(batch_name=..., image_ids=[...])` (or
+  `tag=...`, or `batch_id=...` for an existing batch) returns
+  `{batchId, batchName, moved, skipped}`; `batch_name` reuses the batch with
+  that name or creates it. One call moves at most 1000 images, by IDs or by
+  tag; a larger tag is refused before anything moves. The CLI is
+  `roboflow annotation batch move -p <project> (--batch-name N | --batch-id ID)
+  (--tag T | --image-id ID ...)`, with `--json` and the usual exit codes.
+  Needs the `POST /{workspace}/{project}/annotation-batches/move` API
+  ([#565](https://github.com/roboflow/roboflow-python/pull/565)).
+- `rf.workspace().workflow_evals().search_dataset(dataset_id, query=..., limit=..., cursor=...)`
+  searches the Cases of a Workflow Eval Dataset with semantic, source
+  (filename, tags, size) and saved ground-truth filters, and returns a page of
+  items with `coverage`, `total` and a `nextCursor` to continue from
+  ([#578](https://github.com/roboflow/roboflow-python/pull/578)).
+- Docs for video Auto Label on action-recognition projects:
+  `Project.autolabel(batch_id, model="video-segment", ontology={"a person jumps": "jump"},
+  model_options={"sampleFps": 2})` and
+  `roboflow autolabel start -p <project> --batch-id <batch> -m video-segment --model-options '{"sampleFps": 2}'`
+  label a batch of videos, and `Workspace.autolabel_job` documents the video
+  progress fields (`framesPlanned`, `framesSampled`, `videos`, ...). Needs a
+  Roboflow API release with action-recognition Auto Label
+  ([#585](https://github.com/roboflow/roboflow-python/pull/585)).
 - `Project.autolabel(..., keypoint_confidence_threshold=0.75)` and
   `roboflow autolabel start --keypoint-confidence 0.75` set the lowest confidence
   a predicted keypoint needs to be saved as visible when a keypoint-detection
@@ -36,15 +131,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Directory uploads with `upload_dataset` now take each image's split from the
-  topmost directory whose whole name is a split (`test/`, `validation/`,
-  `train_set/`), so a class folder or filename inside it can't override it:
-  `test/train/1.jpg` goes to test, not train. Without such a directory, a split
-  name only counts at the start of a word, so `latest/` and `invalid/` no longer
-  match, while `my_test/`, `myTest/` and `valid_001.jpg` still do. Run-together
-  names like `mytest/` now go to train, and an unrecognised outer folder loses to
-  an exact name inside it, so `train_v2/test/` goes to test
-  ([#576](https://github.com/roboflow/roboflow-python/pull/576)).
+- `TrainedModel.download()` saves the file as `weights` plus the extension of
+  the artifact that the API serves, for example `weights.onnx`. Before, it
+  always used `weights.pt`
+  ([#582](https://github.com/roboflow/roboflow-python/pull/582)).
+- Folder uploads (`upload_dataset()` and `roboflow image upload <folder>`) skip
+  a CSV with fewer than six columns, such as a table of image metadata, with a
+  warning. Before, its rows were sent as the annotation of every image they
+  named, which failed the save, even when the folder's annotation CSV also
+  listed the image ([#583](https://github.com/roboflow/roboflow-python/pull/583)).
 
 ## 1.7.3
 
