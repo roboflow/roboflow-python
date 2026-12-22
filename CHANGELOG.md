@@ -25,6 +25,13 @@ All notable changes to this project will be documented in this file.
   (`takesReferenceExamples` in `Workspace.autolabel_models()`)
   ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
 
+### Changed
+
+- `PredictionGroup.save()` now draws bounding boxes in each class's project
+  color when available, instead of using blue for every class. Boxes without
+  a configured color still use blue
+  ([#618](https://github.com/roboflow/roboflow-python/pull/618)).
+
 ## 1.7.5
 
 ### Added
