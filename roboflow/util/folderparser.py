@@ -13,7 +13,15 @@ ANNOTATION_EXTENSIONS = {".txt", ".json", ".xml", ".csv", ".jsonl"}
 LABELMAPS_EXTENSIONS = {".labels", ".yaml", ".yml"}
 
 
-SPLIT_DIRECTORIES = {"train", "training", "val", "valid", "validation", "test", "testing"}
+SPLIT_DIRECTORIES = {
+    "train": "train",
+    "training": "train",
+    "val": "valid",
+    "valid": "valid",
+    "validation": "valid",
+    "test": "test",
+    "testing": "test",
+}
 
 
 def _patch_sep(filename):
@@ -41,9 +49,16 @@ def parsefolder(folder, is_classification=False):
         annotations = _loadAnnotations(folder, annotations)
         _map_annotations_to_images_1tomany(images, annotations)
     if is_classification:
-        _infer_classification_labels_from_folders(
-            images, any(a.get("parsedType") == "multilabel_csv" for a in annotations)
+        # A shared CSV can target a split without living in it. An unrelated
+        # class folder with its own CSV does not establish a split layout.
+        has_split_manifest = any(
+            a.get("parsedType") == "multilabel_csv" and _directory_split(a["dirname"]) is not None for a in annotations
+        ) or any(
+            image.get("annotationfile", {}).get("type") == "classification_multilabel"
+            and _directory_split(image["dirname"]) is not None
+            for image in images
         )
+        _infer_classification_labels_from_folders(images, has_split_manifest)
     return {
         "location": folder,
         "images": images,
@@ -136,6 +151,14 @@ def _map_annotations_to_images_1to1(images, annotations):
     return countmapped > 0
 
 
+def _directory_split(directory):
+    """Return the outermost split, ignoring class folders nested inside it."""
+    for part in directory.lower().split("/"):
+        if part in SPLIT_DIRECTORIES:
+            return SPLIT_DIRECTORIES[part]
+    return None
+
+
 def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
     """Prefer explicit paths, adjacent files, files in the same subtree, then a unique basename."""
     name = _patch_sep(reference)
@@ -157,6 +180,15 @@ def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
             matches = nearby
             break
         if posixpath.basename(directory).lower() in SPLIT_DIRECTORIES:
+            # Parallel trees (annotations/train and images/train) need not share
+            # a parent. Never borrow an image from a different explicit split.
+            split = _directory_split(directory)
+            same_split = [p for p in matches if _directory_split(posixpath.dirname(p)) == split]
+            if same_split:
+                matches = same_split
+                break
+            if len(matches) == 1 and _directory_split(posixpath.dirname(matches[0])) is None:
+                return matches[0], 3
             return None, 0
         directory = posixpath.dirname(directory)
     if len(matches) > 1:
@@ -215,8 +247,12 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
                 # Preserve file order for those bare rows, including a flattened COCO alias.
                 original = imgRefMap[f"{filename}/{key}"]["file_name"]
                 rank = 0 if _patch_sep(original).lstrip("/") == key else 3
+                # A COCO alias must not turn a distant fallback into a tie with a local manifest.
+                best_bare = min((priority for priority, refs in candidates.values() if key in refs), default=None)
                 candidates = {
-                    p: (rank if key in refs else max(1, priority), refs) for p, (priority, refs) in candidates.items()
+                    p: (rank if key in refs else max(1, priority), refs)
+                    for p, (priority, refs) in candidates.items()
+                    if key not in refs or priority == best_bare
                 }
             candidates[filename] = (rank, set())
             break
@@ -517,7 +553,7 @@ def _decide_split(images):
             i["split"] = "train"
 
 
-def _infer_classification_labels_from_folders(images, has_multilabel_manifest=False):
+def _infer_classification_labels_from_folders(images, has_split_manifest=False):
     for image in images:
         if image.get("annotationfile"):
             continue
@@ -526,7 +562,7 @@ def _infer_classification_labels_from_folders(images, has_multilabel_manifest=Fa
             # Skip images in root directory or invalid paths
             continue
         class_name = os.path.basename(dirname)
-        if has_multilabel_manifest:
+        if has_split_manifest:
             # A split (or its images directory) holds data. Deeper class folders can
             # legitimately be called "training" or "test".
             parts = dirname.lower().split("/")
