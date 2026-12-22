@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import re
 import urllib.request
 import warnings
 
@@ -188,6 +189,23 @@ class Prediction:
         plot_annotation(axes, self, stroke, colors=self.colors)
         plt.show()
 
+    def _save_color(self, label, default=(255, 0, 0)):
+        """Resolve a project color for OpenCV without changing the plotting palette.
+
+        Args:
+            label: Predicted class name.
+            default: Drawing color for missing or unsupported project colors.
+
+        Returns:
+            The hex color converted to BGR, or an existing numeric OpenCV color.
+        """
+        color = self.colors.get(label)
+        if isinstance(color, str):
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                return default
+            return tuple(reversed(bytes.fromhex(color[1:])))
+        return default if color is None else color
+
     def save(self, output_path="predictions.jpg", stroke=2, transparency=60):
         """
         Annotate an image with predictions and save it
@@ -201,7 +219,6 @@ class Prediction:
         import numpy as np
 
         image = self.__load_image()
-        stroke_color = (255, 0, 0)
 
         if self["prediction_type"] in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
             # Get different dimensions/coordinates
@@ -211,8 +228,7 @@ class Prediction:
             height = self["height"]
             class_name = self["class"]
 
-            if class_name in self.colors.keys():
-                stroke_color = self.colors[class_name]
+            stroke_color = self._save_color(class_name)
             # Draw bounding boxes for object detection prediction
             cv2.rectangle(
                 image,
@@ -246,8 +262,7 @@ class Prediction:
             )
 
         elif self["prediction_type"] == CLASSIFICATION_MODEL:
-            if self["top"] in self.colors.keys():
-                stroke_color = self.colors[self["top"]]
+            stroke_color = self._save_color(self["top"])
             # Get image dimensions
             height, width = image.shape[:2]
             # Get bottom amount for image
@@ -278,8 +293,7 @@ class Prediction:
         elif self["prediction_type"] == INSTANCE_SEGMENTATION_MODEL:
             points = [[int(p["x"]), int(p["y"])] for p in self["points"]]
             np_points = np.array(points, dtype=np.int32)
-            if self["class"] in self.colors.keys():
-                stroke_color = self.colors[self["class"]]
+            stroke_color = self._save_color(self["class"])
             cv2.polylines(image, [np_points], isClosed=True, color=stroke_color, thickness=stroke)
         elif self["prediction_type"] == SEMANTIC_SEGMENTATION_MODEL:
             image = mask_image(image, self["segmentation_mask"], transparency)
@@ -392,7 +406,6 @@ class PredictionGroup:
 
         # Load image based on image path as an array
         image = self.__load_image()
-        stroke_color = (255, 0, 0)
 
         # Iterate through predictions and add prediction to image
         for prediction in self.predictions:
@@ -404,6 +417,7 @@ class PredictionGroup:
                 width = prediction["width"]
                 height = prediction["height"]
                 class_name = prediction["class"]
+                stroke_color = prediction._save_color(class_name)
                 # Draw bounding boxes for object detection prediction
                 cv2.rectangle(
                     image,
@@ -462,7 +476,7 @@ class PredictionGroup:
                     (int(text_x), int(border_size / 2)),
                     cv2.FONT_HERSHEY_COMPLEX,
                     1,
-                    (0, 0, 0),
+                    prediction._save_color(prediction["top"], default=(0, 0, 0)),
                     1,
                 )
             elif self.base_prediction_type == INSTANCE_SEGMENTATION_MODEL:
@@ -472,7 +486,7 @@ class PredictionGroup:
                     image,
                     [np_points],
                     isClosed=True,
-                    color=stroke_color,
+                    color=prediction._save_color(prediction["class"]),
                     thickness=stroke,
                 )
             elif self.base_prediction_type == SEMANTIC_SEGMENTATION_MODEL:
