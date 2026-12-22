@@ -320,6 +320,7 @@ class TestVideoModelVersionPreservation(unittest.TestCase):
     def test_classification_and_keypoint_video_infer_include_parsed_version(self):
         import json
         from urllib.parse import urljoin
+
         from roboflow.config import API_URL
         from roboflow.models.classification import ClassificationModel
         from roboflow.models.keypoint_detection import KeypointDetectionModel
