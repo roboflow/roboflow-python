@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import glob
 import json
+import math
 import os
 import sys
 import tempfile
@@ -10,19 +11,20 @@ import time
 import zipfile
 from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional, Union
 
-import requests
 from requests.exceptions import HTTPError
 from tqdm import tqdm
 
 from roboflow.adapters import rfapi, vision_events_api
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError, RoboflowError
 from roboflow.config import API_URL, APP_URL, DEMO_KEYS
+from roboflow.util import http
 from roboflow.util.redact import redact_api_key
 
 if TYPE_CHECKING:
     from roboflow.core.device import Device
     from roboflow.core.model_eval import ModelEval
     from roboflow.core.workflow_evals import WorkflowEvals
+    from roboflow.util.prediction import Prediction
 
 
 class Workspace:
@@ -125,7 +127,7 @@ class Workspace:
             "annotation": annotation,
         }
 
-        r = requests.post(API_URL + "/" + self.url + "/projects?api_key=" + self.__api_key, json=data)
+        r = http.post(API_URL + "/" + self.url + "/projects?api_key=" + self.__api_key, json=data)
 
         r.raise_for_status()
 
@@ -377,27 +379,27 @@ class Workspace:
         first_stage_model_version: int = 0,
         second_stage_model_name: str = "",
         second_stage_model_version: int = 0,
-    ) -> List[dict]:
-        """
-        For each prediction in a first stage detection, perform detection with the second stage model
+    ) -> List[Prediction]:
+        """Classify each object found by the first-stage detector.
 
         Args:
-            image (str): name of the image to be processed
-            first_stage_model_name (str): name of the first stage detection model
-            first_stage_model_version (int): version number for the first stage model
-            second_stage_mode (str): name of the second stage detection model
-            second_stage_model_version (int): version number for the second stage model
+            image (str): Path to the input image.
+            first_stage_model_name (str): Object detection project name.
+            first_stage_model_version (int): Detector version.
+            second_stage_model_name (str): Classification project name.
+            second_stage_model_version (int): Classifier version.
 
         Returns:
-            # TODO: fix docs
-            dict: a json obj containing the results of the second stage detection
-        """  # noqa: E501 // docs
-        from PIL import Image
+            One classification prediction per detection, in detection order. The
+            temporary crop files referenced by the predictions are removed on return.
+        """
+        from roboflow.util.image_utils import open_local_prediction_image
 
         results = []
 
         # create PIL image for cropping
-        pil_image = Image.open(image).convert("RGB")
+        with open_local_prediction_image(image) as source:
+            pil_image = source.convert("RGB")
 
         # grab first and second stage model from project
         stage_one_project = self.project(first_stage_model_name)
@@ -405,37 +407,23 @@ class Workspace:
         stage_two_project = self.project(second_stage_model_name)
         stage_two_model = stage_two_project.version(second_stage_model_version).model
 
-        print(self.project(first_stage_model_name))
+        print(stage_one_project)
 
         # perform first inference
         predictions = stage_one_model.predict(image)  # type: ignore[attribute-error]
 
-        if stage_one_project.type == "object-detection" and stage_two_project == "classification":
-            # interact with each detected object from stage one inference results
-            for boundingbox in predictions:
-                # rip bounding box coordinates from json1
-                # note: infer returns center points of box as (x,y) and width, height
-                # ----- but pillow crop requires the top left and bottom right points to crop  # noqa: E501 // docs
-                box = (
-                    boundingbox["x"] - boundingbox["width"] / 2,
-                    boundingbox["y"] - boundingbox["height"] / 2,
-                    boundingbox["x"] + boundingbox["width"] / 2,
-                    boundingbox["y"] + boundingbox["height"] / 2,
-                )
-
-                # create a new cropped image using the first stage prediction coordinates (for each box!)  # noqa: E501 // docs
-                croppedImg = pil_image.crop(box)
-                croppedImg.save("./temp.png")
-
-                # capture results of second stage inference from cropped image
-                results.append(stage_two_model.predict("./temp.png")[0])  # type: ignore[attribute-error]
-
-            # delete the written image artifact
-            try:
-                os.remove("./temp.png")
-            except FileNotFoundError:
-                print("no detections")
-
+        if stage_one_project.type == "object-detection" and stage_two_project.type == "classification":
+            with tempfile.TemporaryDirectory() as crop_dir:
+                crop_path = os.path.join(crop_dir, "crop.png")
+                for boundingbox in predictions:
+                    # Round each extent once: independently rounding half-pixel edges
+                    # can collapse a one-pixel detection into an empty crop.
+                    width = max(1, round(boundingbox["width"]))
+                    height = max(1, round(boundingbox["height"]))
+                    left = math.floor(boundingbox["x"] - (width - 1) / 2)
+                    top = math.floor(boundingbox["y"] - (height - 1) / 2)
+                    pil_image.crop((left, top, left + width, top + height)).save(crop_path)
+                    results.append(stage_two_model.predict(crop_path)[0])  # type: ignore[attribute-error]
         else:
             print(
                 "please use an object detection model for the first stage--can only"
@@ -463,14 +451,14 @@ class Workspace:
             # TODO: fix docs
             dict: a json obj containing the results of the second stage detection
         """  # noqa: E501 // docs
-        from PIL import Image
-
+        from roboflow.util.image_utils import open_local_prediction_image
         from roboflow.util.two_stage_utils import ocr_infer
 
         results = []
 
         # create PIL image for cropping
-        pil_image = Image.open(image).convert("RGB")
+        with open_local_prediction_image(image) as source:
+            pil_image = source.convert("RGB")
 
         # grab first and second stage model from project
         stage_one_project = self.project(first_stage_model_name)
@@ -541,7 +529,7 @@ class Workspace:
             num_retries (int, optional): number of times to retry uploading an image if the upload fails. Defaults to 0.
             is_prediction (bool, optional): whether the annotations provided in the dataset are predictions and not ground truth. Defaults to False.
             use_zip_upload (bool, optional): opt-in to the zip flow for a directory input (the SDK zips it client-side). Ignored when dataset_path is already a `.zip`.
-            annotation_overwrite (bool, optional): zip flow only — overwrite existing annotations on duplicate images. Defaults to False, except classification projects where it defaults to True (the API requires it).
+            annotation_overwrite (bool, optional): overwrite existing annotations on duplicate images. Defaults to False, except classification projects where it defaults to True (the API requires it).
             tags (list[str], optional): zip flow only — tags to apply to the uploaded batch.
             split (str, optional): dataset split for the uploaded batch. In per-image directory
                 uploads, this overrides inferred splits for every image.
@@ -570,6 +558,9 @@ class Workspace:
                 "Call upload_dataset without use_zip_upload for prediction uploads."
             )
 
+        if annotation_overwrite is None:
+            annotation_overwrite = project.type == "classification"
+
         if use_zip_flow:
             project_slug = project.id.rsplit("/")[1]
             temp_zip = None
@@ -579,9 +570,6 @@ class Workspace:
                 else:
                     zip_path = temp_zip = _zip_directory(dataset_path)
                     print(f"Zipped {dataset_path} -> {zip_path}")
-
-                if annotation_overwrite is None:
-                    annotation_overwrite = project.type == "classification"
 
                 init = rfapi.init_zip_upload(
                     self.__api_key,
@@ -593,7 +581,7 @@ class Workspace:
                     annotation_overwrite=annotation_overwrite,
                 )
                 print(f"Uploading zip to Roboflow (task_id={init['taskId']})...")
-                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path)
+                rfapi.upload_zip_to_signed_url(init["signedUrl"], zip_path, init.get("requiredHeaders") or {})
 
                 if not wait:
                     print(f"Zip uploaded; not waiting for processing. task_id={init['taskId']}")
@@ -636,6 +624,11 @@ class Workspace:
             if annotation:
                 if annotation.get("success"):
                     msg += f" / annotations = OK {annotation_time_str}"
+                elif annotation.get("warn") == "already annotated":
+                    msg += (
+                        " / annotations = kept existing (pass --annotation-overwrite / annotation_overwrite=True"
+                        f" to replace) {annotation_time_str}"
+                    )
                 elif annotation.get("warn"):
                     msg += f" / annotations = WARN: {annotation['warn']} {annotation_time_str}"
                 else:
@@ -688,6 +681,7 @@ class Workspace:
                 job_name=batch_name,
                 num_retry_uploads=num_retries,
                 is_prediction=is_prediction,
+                annotation_overwrite=annotation_overwrite,
             )
 
             return annotation, upload_time
@@ -941,7 +935,7 @@ class Workspace:
         model_file_name: str,
     ):
         # This endpoint returns a signed URL to upload the model
-        res = requests.post(
+        res = http.post(
             f"{API_URL}/{self.url}/models/prepareUpload?api_key={self.__api_key}&modelType={model_type}&modelName={model_name}&projectIds={','.join(project_ids)}&nocache=true"
         )
         try:
@@ -957,7 +951,7 @@ class Workspace:
             return
 
         # Upload the model to the signed URL
-        res = requests.put(
+        res = http.put(
             res.json()["url"],
             data=open(os.path.join(model_path, model_file_name), "rb"),
         )
@@ -1157,7 +1151,7 @@ class Workspace:
         location = os.path.abspath(location)
 
         # 1. Start the export
-        session = requests.Session()
+        session = http.Session()
         export_id = rfapi.start_search_export(
             api_key=self.__api_key,
             workspace_url=self.url,
@@ -1751,16 +1745,28 @@ class Workspace:
         List the foundation models available for hosted auto-labeling in this workspace.
 
         Returns ``{models: [...]}``. Each entry's ``id`` (e.g.
-        ``gpt-6-astra-boxes``, ``sam3-rle``, ``gemini-boxes``) is a valid
-        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``.
-        Entries carry ``guidance`` on when to prefer each model, the
-        ``projectTypes`` they support, ``ontologyFormat``, ``creditsPerImage``,
-        ``isDefault``, and ``available`` with an ``unavailableReason`` when the
-        workspace plan blocks a model.
+        ``gpt-6-2-sol-boxes``, ``sam3-rle``, ``gemini-4-argon-keypoints``) is a valid
+        ``model`` for ``Project.autolabel`` and ``Project.autolabel_preview``;
+        an id in its ``aliases`` works too. Entries carry ``name``,
+        ``labelType`` (e.g. ``"Keypoint labels"``), ``guidance`` on when to
+        prefer each model, the ``projectTypes`` they label (``None`` means every
+        type but ``excludedProjectTypes``), ``multilabel`` on classification
+        models (which label mode they take), ``outputFormat``,
+        ``ontologyFormat``, ``fixedConfidence``, ``defaultConfidenceThreshold``
+        when a job starts at one, ``minClasses`` / ``maxClasses`` when the
+        model limits the class count, ``creditsPerImage``, ``isDefault``,
+        ``takesReferenceExamples`` when the model takes labeled examples (the
+        ``reference_examples`` of ``Project.autolabel``), and ``available``
+        with an ``unavailableReason`` when the workspace plan blocks a model.
 
         Example:
             >>> for m in ws.autolabel_models()["models"]:
             ...     print(m["id"], m["available"])
+
+            The models that label a keypoint-detection project:
+
+            >>> [m["id"] for m in ws.autolabel_models()["models"]
+            ...  if "keypoint-detection" in (m["projectTypes"] or [])]
         """
         return rfapi.list_autolabel_models(self.__api_key, self.url)
 
@@ -1768,8 +1774,26 @@ class Workspace:
         """
         Get status and per-subjob progress for a hosted auto-label job.
 
+        The job ``status`` goes ``pending`` -> ``processing_completion`` ->
+        ``done``; the annotation job (``annotationJobId``) then waits for review.
+
+        Video jobs (``model="video-segment"``) also carry ``mediaType: "video"``,
+        ``classes`` (``[{name, description?}]``), ``sampling``
+        (``{sampleFps, windowSeconds, overlapSeconds}``), ``framesPlanned``,
+        ``framesSampled`` and ``videos``: one entry per video id with
+        ``status`` (``pending``, ``done`` or ``failed``), ``windows`` and, as
+        the video progresses, ``framesSeen``, ``segments``, ``windowsFailed``,
+        ``unanalysedIntervals`` or ``error``. ``preserved: true`` means the
+        video had frame annotations, so the job wrote no segments to it;
+        ``truncated: true`` means the job kept only the longest segments.
+        ``numImages`` counts the videos.
+
         Args:
             job_id: the ``jobId`` returned by ``Project.autolabel``.
+
+        Example:
+            >>> job = ws.autolabel_job(job_id)
+            >>> job["status"], job.get("framesSampled"), job.get("framesPlanned")
         """
         return rfapi.get_autolabel_job(self.__api_key, self.url, job_id)
 

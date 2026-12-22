@@ -44,7 +44,7 @@ def upload_image(
         Optional[bool],
         typer.Option(
             "--annotation-overwrite/--no-annotation-overwrite",
-            help="Zip flow: overwrite existing annotations on duplicate images "
+            help="Overwrite existing annotations on duplicate images "
             "(default: off, except classification projects where the API requires it on)",
         ),
     ] = None,
@@ -359,7 +359,7 @@ def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: AN
     import os
 
     import roboflow
-    from roboflow.cli._output import output, output_error, suppress_sdk_output
+    from roboflow.cli._output import output, output_error, sdk_output_to_stderr, suppress_sdk_output
 
     # Always suppress SDK "loading..." noise during workspace init
     with suppress_sdk_output():
@@ -376,19 +376,20 @@ def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: AN
     wait = not getattr(args, "no_wait", False)
 
     try:
-        result = workspace.upload_dataset(
-            dataset_path=path,
-            project_name=args.project,
-            num_workers=args.concurrency,
-            batch_name=getattr(args, "batch", None),
-            num_retries=retries,
-            is_prediction=getattr(args, "is_prediction", False),
-            use_zip_upload=getattr(args, "zip_upload", False),
-            annotation_overwrite=getattr(args, "annotation_overwrite", None),
-            split=getattr(args, "split", None),
-            tags=tags,
-            wait=wait,
-        )
+        with sdk_output_to_stderr(args):
+            result = workspace.upload_dataset(
+                dataset_path=path,
+                project_name=args.project,
+                num_workers=args.concurrency,
+                batch_name=getattr(args, "batch", None),
+                num_retries=retries,
+                is_prediction=getattr(args, "is_prediction", False),
+                use_zip_upload=getattr(args, "zip_upload", False),
+                annotation_overwrite=getattr(args, "annotation_overwrite", None),
+                split=getattr(args, "split", None),
+                tags=tags,
+                wait=wait,
+            )
     except Exception as exc:
         output_error(args, str(exc))
         return
@@ -420,10 +421,9 @@ def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: AN
 def _handle_get(args):  # noqa: ANN001
     import json
 
-    import requests
-
     from roboflow.cli._output import output, output_error
     from roboflow.config import API_URL, load_roboflow_api_key
+    from roboflow.util import http
 
     api_key = args.api_key or load_roboflow_api_key(args.workspace)
     if not api_key:
@@ -436,7 +436,7 @@ def _handle_get(args):  # noqa: ANN001
         return
 
     url = f"{API_URL}/{workspace_url}/{args.project}/images/{args.image_id}"
-    response = requests.get(url, params={"api_key": api_key})
+    response = http.get(url, params={"api_key": api_key})
     if response.status_code != 200:
         output_error(args, f"Failed to get image: {response.text}", exit_code=3)
         return

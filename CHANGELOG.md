@@ -2,6 +2,218 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Auto Label with a saved Workflow:
+  `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
+  and `roboflow autolabel start --model-type workflow --workflow-output
+  predictions --class-mapping '{"car": "vehicle"}'`. `model` is the
+  Workflow's URL, `class_mapping` maps each class it outputs to a project
+  class (classes left out are dropped), and every mapped class starts at
+  `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
+  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs
+  ([#594](https://github.com/roboflow/roboflow-python/pull/594)).
+- Label by Example:
+  `Project.autolabel("batch-id", model="gemini-4-argon-boxes", reference_examples=["image-id-1", "image-id-2"])`
+  and `roboflow autolabel start --reference-example image-id-1
+  --reference-example image-id-2` show the model up to 10 labeled images of
+  the project, with their boxes of the job's classes, before every image it
+  labels. `Project.autolabel_preview` and `roboflow autolabel preview` take
+  them too, and `roboflow autolabel models` marks the models that take them
+  (`takesReferenceExamples` in `Workspace.autolabel_models()`)
+  ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
+
+### Changed
+
+- `PredictionGroup.save()` now draws bounding boxes in each class's project
+  color when available, instead of using blue for every class. Boxes without
+  a configured color still use blue
+  ([#618](https://github.com/roboflow/roboflow-python/pull/618)).
+
+## 1.7.5
+
+### Added
+
+- Package custom OWLv2 checkpoints for upload with `Workspace.deploy_model()`.
+  See [Upload a custom OWLv2 model](docs/owlv2-upload.md)
+  ([#569](https://github.com/roboflow/roboflow-python/pull/569)).
+- `Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})` and
+  `roboflow autolabel start --min-width 20 --max-width 400` (also
+  `--min-height`, `--max-height`) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's `sizeFilter`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+- `roboflow autolabel models` shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Changed
+
+- The Auto Label docs cover keypoint-detection projects labeled by the
+  catalog's keypoint models (ex: `gemini-4-argon-keypoints`), which place each
+  class skeleton's keypoints and ignore `keypoint_confidence_threshold`, and
+  use current model ids in their examples: `gpt-6-astra-boxes` still runs but
+  is no longer listed by `Workspace.autolabel_models()`
+  ([#593](https://github.com/roboflow/roboflow-python/pull/593)).
+
+### Fixed
+
+- `Project.train()` uses aspect-preserving resize with black padding by default
+  for oriented object detection. `Version.train()` uses server-side export
+  preparation for oriented object detection and returns the run's `TrainedModel`.
+  Use `Version.create_training()` to start a run and track it separately
+  ([#590](https://github.com/roboflow/roboflow-python/pull/590)).
+
+## 1.7.4
+
+### Added
+
+- Move existing images into an annotation batch, by image IDs or by tag.
+  `Project.move_images_to_batch(batch_name=..., image_ids=[...])` (or
+  `tag=...`, or `batch_id=...` for an existing batch) returns
+  `{batchId, batchName, moved, skipped}`; `batch_name` reuses the batch with
+  that name or creates it. One call moves at most 1000 images, by IDs or by
+  tag; a larger tag is refused before anything moves. The CLI is
+  `roboflow annotation batch move -p <project> (--batch-name N | --batch-id ID)
+  (--tag T | --image-id ID ...)`, with `--json` and the usual exit codes.
+  Needs the `POST /{workspace}/{project}/annotation-batches/move` API
+  ([#565](https://github.com/roboflow/roboflow-python/pull/565)).
+- `rf.workspace().workflow_evals().search_dataset(dataset_id, query=..., limit=..., cursor=...)`
+  searches the Cases of a Workflow Eval Dataset with semantic, source
+  (filename, tags, size) and saved ground-truth filters, and returns a page of
+  items with `coverage`, `total` and a `nextCursor` to continue from
+  ([#578](https://github.com/roboflow/roboflow-python/pull/578)).
+- Docs for video Auto Label on action-recognition projects:
+  `Project.autolabel(batch_id, model="video-segment", ontology={"a person jumps": "jump"},
+  model_options={"sampleFps": 2})` and
+  `roboflow autolabel start -p <project> --batch-id <batch> -m video-segment --model-options '{"sampleFps": 2}'`
+  label a batch of videos, and `Workspace.autolabel_job` documents the video
+  progress fields (`framesPlanned`, `framesSampled`, `videos`, ...). Needs a
+  Roboflow API release with action-recognition Auto Label
+  ([#585](https://github.com/roboflow/roboflow-python/pull/585)).
+- `Project.autolabel(..., keypoint_confidence_threshold=0.75)` and
+  `roboflow autolabel start --keypoint-confidence 0.75` set the lowest confidence
+  a predicted keypoint needs to be saved as visible when a keypoint-detection
+  project is labeled with a trained keypoint model. Points below it are saved as
+  not visible; omitted, the server default (0.6) applies
+  ([#571](https://github.com/roboflow/roboflow-python/pull/571)).
+- `Project.autolabel(..., existing_annotations=...)` and
+  `roboflow autolabel start --existing-annotations ...` choose what a job does
+  with annotations already on the batch images: `"replace"` (the default)
+  removes them, `"preserve"` keeps them and adds every prediction, and
+  `"merge"` keeps them and adds only the predictions that don't overlap an
+  existing annotation of the same class (IoU of at least 0.5), so objects that
+  are already labeled aren't duplicated
+  ([#570](https://github.com/roboflow/roboflow-python/pull/570)).
+
+### Deprecated
+
+- `Project.autolabel(..., preserve_existing_annotations=True)` still works but
+  warns; use `existing_annotations="preserve"`. `--preserve-existing` is now a
+  hidden alias of `--existing-annotations preserve`
+  ([#570](https://github.com/roboflow/roboflow-python/pull/570)).
+
+### Removed
+
+- Custom model weight uploads no longer support YOLOv5, YOLOv7, YOLOv9, or
+  YOLOv10. Existing models remain available for inference, and YOLO dataset
+  formats remain supported ([#572](https://github.com/roboflow/roboflow-python/pull/572)).
+
+### Fixed
+
+- `TrainedModel.download()` saves the file as `weights` plus the extension of
+  the artifact that the API serves, for example `weights.onnx`. Before, it
+  always used `weights.pt`
+  ([#582](https://github.com/roboflow/roboflow-python/pull/582)).
+- Folder uploads (`upload_dataset()` and `roboflow image upload <folder>`) skip
+  a CSV with fewer than six columns, such as a table of image metadata, with a
+  warning. Before, its rows were sent as the annotation of every image they
+  named, which failed the save, even when the folder's annotation CSV also
+  listed the image ([#583](https://github.com/roboflow/roboflow-python/pull/583)).
+
+## 1.7.3
+
+### Added
+
+- `roboflow api-key roll <key_id>` revokes an API key and creates its replacement
+  in one step, printing the new secret once. `--rotation-due-at` and `--owner`
+  (repeatable) set the replacement's rotation schedule; omitted, the old key's
+  schedule carries over. A protected key returns exit code 1 with a hint, like
+  `revoke`; a key that was already rolled or revoked is not found (exit code 3)
+  ([#566](https://github.com/roboflow/roboflow-python/pull/566)).
+- `roboflow api-key create` and `update` accept `--rotation-due-at` and `--owner`
+  (repeatable) to set a key's rotation schedule; `update` also takes
+  `--clear-rotation-due-at` and `--clear-owners`
+  ([#566](https://github.com/roboflow/roboflow-python/pull/566)).
+
+## 1.7.2
+
+### Fixed
+
+- `upload_dataset(..., annotation_overwrite=True)` and
+  `roboflow image upload ./dir --annotation-overwrite` now replace annotations
+  on duplicate images outside the zip flow too, and `roboflow upload` accepts
+  `--annotation-overwrite`. A duplicate whose annotations the API kept now logs
+  `annotations = kept existing` instead of a misleading warning
+  ([#552](https://github.com/roboflow/roboflow-python/pull/552)).
+- `Project.search` raises `RoboflowError` with the API's message and status
+  code instead of `KeyError: 'results'`
+  ([#556](https://github.com/roboflow/roboflow-python/pull/556)).
+- `Prediction.save()` no longer crashes on object-detection, keypoint,
+  classification and semantic-segmentation predictions, or on hosted
+  `https://` images ([#560](https://github.com/roboflow/roboflow-python/pull/560)).
+- Failed annotation saves during upload are retried
+  ([#558](https://github.com/roboflow/roboflow-python/pull/558)).
+
+### Changed
+
+- Image uploads and annotation saves reuse connections (one session per
+  worker thread) instead of a new TCP + TLS handshake per request
+  ([#558](https://github.com/roboflow/roboflow-python/pull/558)).
+- Every SDK and CLI request sends `User-Agent: roboflow-python/<version>`
+  ([#559](https://github.com/roboflow/roboflow-python/pull/559)).
+- Auto-label docstring examples use `gemini-3-8-flash-boxes`
+  ([#557](https://github.com/roboflow/roboflow-python/pull/557)).
+
+## 1.7.1
+
+### Added
+
+- Native Action Recognition video in the CLI
+  ([#544](https://github.com/roboflow/roboflow-python/pull/544)):
+  - `roboflow video upload` streams the original MP4/MOV bytes unchanged and
+    reports the canonical video ID. It waits for processing by default;
+    `--no-wait` returns once the bytes are stored.
+  - `roboflow video upload-status` reads or waits for ingestion state.
+  - `roboflow video annotate` sends one complete `roboflow-video-coco` document
+    unchanged, so native frame indices, PTS and rational time bases are kept.
+    It supports `--overwrite`, `-s/--split` and
+    `--add-to-dataset/--no-add-to-dataset`.
+  - Errors follow the CLI exit-code contract: `2` for a rejected API key, `3`
+    for an unknown project or video, `1` otherwise. See the
+    [CLI quickstart](CLI-COMMANDS.md#native-video-upload-and-segment-annotation).
+- `Project.annotate_video_segments(video_id, document, ...)` submits video
+  segment annotations from Python
+  ([#534](https://github.com/roboflow/roboflow-python/pull/534)). Identical
+  re-submits succeed; different segments require `overwrite=True`.
+- Search can select media types
+  ([#542](https://github.com/roboflow/roboflow-python/pull/542)). Pass
+  `media_types=["video"]` or `["image", "video"]` in the SDK, or
+  `--media-types` in `roboflow search` and `roboflow image search`. Every hit
+  carries `mediaType`; video hits add a signed `videoUrl` when `url` is
+  requested. Omitting it keeps the image-only default.
+
+### Changed
+
+- JSON usage errors keep the option name, e.g.
+  `Invalid value for '--poll-interval': ...`.
+- NumPy is no longer capped below 2.4 at runtime
+  ([#519](https://github.com/roboflow/roboflow-python/pull/519)).
+
 ## 1.7.0
 
 ### Added

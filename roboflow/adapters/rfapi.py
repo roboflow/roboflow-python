@@ -1,6 +1,7 @@
 import json
 import mimetypes
 import os
+import threading
 import urllib
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import quote
@@ -10,6 +11,8 @@ from requests.exceptions import RequestException
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from roboflow.config import API_URL, DEFAULT_BATCH_NAME, DEFAULT_JOB_NAME
+from roboflow.util import http
+from roboflow.util.autolabel_utils import existing_annotations_flags
 from roboflow.util.redact import redact_api_key
 from roboflow.util.search_utils import normalize_media_types
 
@@ -32,6 +35,10 @@ class RoboflowError(Exception):
         self.status_code = status_code
 
 
+class TrainingExportPendingError(RoboflowError):
+    """The API is preparing an export and has not started a training run."""
+
+
 class ImageUploadError(RoboflowError):
     def __init__(self, message, status_code=None):
         self.message = redact_api_key(message)
@@ -48,7 +55,7 @@ class AnnotationSaveError(RoboflowError):
 
 def get_workspace(api_key, workspace_url):
     url = f"{API_URL}/{workspace_url}?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     result = response.json()
@@ -57,9 +64,9 @@ def get_workspace(api_key, workspace_url):
 
 def get_project(api_key, workspace_url, project_url):
     url = f"{API_URL}/{workspace_url}/{project_url}?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if response.status_code != 200:
-        raise RoboflowError(response.text)
+        raise RoboflowError(response.text, status_code=response.status_code)
     result = response.json()
     return result
 
@@ -69,7 +76,7 @@ def get_project_health(api_key, workspace_url, project_url, regenerate=False):
     url = f"{API_URL}/{workspace_url}/{project_url}/health?api_key={api_key}"
     if regenerate:
         url += "&regenerate=true"
-    response = requests.get(url)
+    response = http.get(url)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -104,7 +111,7 @@ def start_version_training(
     if epochs is not None:
         data["epochs"] = epochs
 
-    response = requests.post(url, json=data)
+    response = http.post(url, json=data)
     if not response.ok:
         raise RoboflowError(response.text)
     return True
@@ -127,7 +134,7 @@ def cancel_version_training(
     body: Dict[str, Union[str, int, bool]] = {}
     if continue_if_no_refund:
         body["continueIfNoRefund"] = True
-    response = requests.post(url, json=body)
+    response = http.post(url, json=body)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json() if response.content else {"success": True}
@@ -140,7 +147,7 @@ def stop_version_training(api_key: str, workspace_url: str, project_url: str, ve
     phase gracefully (mining or training).
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/train/stop?api_key={api_key}"
-    response = requests.post(url, json={})
+    response = http.post(url, json={})
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json() if response.content else {"success": True}
@@ -199,7 +206,7 @@ def delete_version_training(
     if not training_id or not str(training_id).strip():
         raise ValueError("training_id is required")
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings/{training_id}?api_key={api_key}"
-    response = requests.delete(url)
+    response = http.delete(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json() if response.content else {"deleted": True}
@@ -213,7 +220,7 @@ def get_training_results(api_key: str, workspace_url: str, project_url: str, ver
     returns a minimal bundle with the produced model(s).
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/training/results?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()
@@ -236,7 +243,7 @@ def list_trainings_for_version(api_key: str, workspace_url: str, project_url: st
     ``{id, versionId, status, start, end, jobType, modelType, modelGroup, modelIds}``.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     data = response.json()
@@ -255,9 +262,9 @@ def get_training(api_key: str, workspace_url: str, project_url: str, version: st
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings/get?api_key={api_key}"
     if training_id:
         url += f"&trainingId={quote(str(training_id), safe='')}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
-        raise RoboflowError(response.text)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
 
 
@@ -280,7 +287,7 @@ def get_train_recipe(
         f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings/recipe"
         f"?api_key={api_key}&modelType={encoded_model_type}"
     )
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()
@@ -297,6 +304,7 @@ def create_training_v2(
     model_type: Optional[str] = None,
     epochs: Optional[int] = None,
     train_recipe: Optional[Dict] = None,
+    ensure_export: bool = False,
 ):
     """Create a training on a version (DNA ``trainings.create``).
 
@@ -307,7 +315,9 @@ def create_training_v2(
     ``train_recipe`` submits a full recipe (camelCase ``trainRecipe`` body
     key) — typically the ``template`` from ``get_train_recipe`` with edited
     hyperparameters/online augmentation; the server dense-fills omitted
-    defaults. Only non-None arguments are sent.
+    defaults. Only non-None arguments are sent. With ``ensure_export``, the
+    server prepares the required dataset export when it is missing. It returns
+    a retryable conflict while the export is in progress.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/v2/trainings?api_key={api_key}"
     data: Dict[str, Union[str, int, Dict]] = {}
@@ -321,9 +331,22 @@ def create_training_v2(
         data["epochs"] = epochs
     if train_recipe is not None:
         data["trainRecipe"] = train_recipe
-    response = requests.post(url, json=data)
+    if ensure_export:
+        data["ensureExport"] = True
+    response = http.post(url, json=data, **({"timeout": 60} if ensure_export else {}))
     if not response.ok:
-        raise RoboflowError(response.text)
+        if ensure_export and response.status_code == 409:
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if (
+                isinstance(error, dict)
+                and error.get("code") == "TRAINING_EXPORT_PENDING"
+                and error.get("retryable") is True
+            ):
+                raise TrainingExportPendingError(response.text, status_code=response.status_code)
+        raise RoboflowError(response.text, status_code=response.status_code)
     return response.json() if response.content else {"status": "training_started"}
 
 
@@ -346,7 +369,7 @@ def cancel_training_v2(
         body["trainingId"] = training_id
     if continue_if_no_refund:
         body["continueIfNoRefund"] = True
-    response = requests.post(url, json=body)
+    response = http.post(url, json=body)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json() if response.content else {"success": True}
@@ -362,7 +385,7 @@ def stop_training_v2(api_key: str, workspace_url: str, project_url: str, version
     body: Dict[str, str] = {}
     if training_id:
         body["trainingId"] = training_id
-    response = requests.post(url, json=body)
+    response = http.post(url, json=body)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json() if response.content else {"success": True}
@@ -379,7 +402,7 @@ def get_model_weights_url(api_key: str, workspace_url: str, project_url: str, mo
         raise RoboflowError(f"Unsupported weights format '{model_format}'. Only 'pt' is supported.")
     encoded = quote(str(model_id), safe="")
     url = f"{API_URL}/{workspace_url}/{project_url}/{encoded}/ptFile?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()["weightsUrl"]
@@ -396,7 +419,7 @@ def list_project_models(
     url = f"{API_URL}/{workspace_url}/{project_url}/models?api_key={api_key}"
     if group:
         url += f"&group={urllib.parse.quote(group, safe='')}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()
@@ -406,7 +429,7 @@ def get_model_by_url(api_key: str, workspace_url: str, model_url: str):
     """Fetch a single model by its URL slug."""
     encoded = urllib.parse.quote(model_url, safe="/")
     url = f"{API_URL}/models/{workspace_url}/{encoded}?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()
@@ -422,7 +445,7 @@ def favorite_nas_model(api_key: str, workspace_url: str, model_id: str, *, starr
     """
     encoded = urllib.parse.quote(model_id, safe="")
     url = f"{API_URL}/{workspace_url}/models/{encoded}/favorite?api_key={api_key}"
-    response = requests.post(url, json={"starred": bool(starred)})
+    response = http.post(url, json={"starred": bool(starred)})
     if not response.ok:
         raise RoboflowError(response.text)
     return response.json()
@@ -449,7 +472,7 @@ def get_version(api_key: str, workspace_url: str, project_url: str, version: str
     if nocache:
         url += "&nocache=true"
 
-    response = requests.get(url)
+    response = http.get(url)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -472,7 +495,7 @@ def get_version_export(
     Raises RoboflowError on non-200/202 statuses or invalid/missing JSON when 200/202.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}/{format}?api_key={api_key}&nocache=true"
-    response = requests.get(url)
+    response = http.get(url)
 
     # Non-success codes other than 202 are errors
     if response.status_code not in (200, 202):
@@ -586,7 +609,7 @@ def workspace_search(
     if normalized_media_types is not None:
         payload["mediaTypes"] = normalized_media_types
 
-    response = requests.post(url, json=payload)
+    response = http.post(url, json=payload)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -611,7 +634,7 @@ def workspace_delete_images(
         RoboflowError: On non-200 response status codes.
     """
     url = f"{API_URL}/{workspace_url}/images?api_key={api_key}"
-    response = requests.delete(url, json={"images": image_ids})
+    response = http.delete(url, json={"images": image_ids})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -655,7 +678,7 @@ def update_image_metadata(
     if remove_tags is not None:
         body["removeTags"] = remove_tags
 
-    response = requests.post(url, params={"api_key": api_key}, json=body)
+    response = http.post(url, params={"api_key": api_key}, json=body)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -681,10 +704,23 @@ def batch_update_image_metadata(
         RoboflowError: On non-202 response.
     """
     url = f"{API_URL}/{workspace_url}/images/metadata"
-    response = requests.post(url, params={"api_key": api_key}, json={"updates": updates})
+    response = http.post(url, params={"api_key": api_key}, json={"updates": updates})
     if response.status_code != 202:
         raise RoboflowError(response.text)
     return response.json()
+
+
+# Image uploads and annotation saves keep their connections open between calls. requests does not
+# document Session as thread-safe, so each thread gets its own; a child process started with fork
+# gets a new one instead of sharing the parent's sockets.
+_upload_sessions = threading.local()
+
+
+def _upload_session() -> requests.Session:
+    if getattr(_upload_sessions, "pid", None) != os.getpid():
+        _upload_sessions.session = http.Session()
+        _upload_sessions.pid = os.getpid()
+    return _upload_sessions.session
 
 
 def upload_image(
@@ -735,7 +771,9 @@ def upload_image(
         m = MultipartEncoder(fields=fields)
 
         try:
-            response = requests.post(upload_url, data=m, headers={"Content-Type": m.content_type}, timeout=(300, 300))
+            response = _upload_session().post(
+                upload_url, data=m, headers={"Content-Type": m.content_type}, timeout=(300, 300)
+            )
         except RequestException as e:
             raise ImageUploadError(str(e)) from e
 
@@ -750,7 +788,7 @@ def upload_image(
 
         try:
             # Get response
-            response = requests.post(upload_url, timeout=(300, 300))
+            response = _upload_session().post(upload_url, timeout=(300, 300))
         except RequestException as e:
             raise ImageUploadError(str(e)) from e
 
@@ -821,7 +859,7 @@ def save_annotation(
     )
 
     try:
-        response = requests.post(
+        response = _upload_session().post(
             upload_url,
             data=json.dumps({"annotationFile": annotation_string, "labelmap": annotation_labelmap}),
             headers={"Content-Type": "application/json"},
@@ -878,7 +916,7 @@ def annotate_video_segments(
 
     url = f"{API_URL}/{quote(workspace_url, safe='')}/{quote(project_url, safe='')}/annotate/{quote(video_id, safe='')}"
     try:
-        response = requests.post(
+        response = http.post(
             url,
             params=params,
             json={"annotationFile": json.dumps(document)},
@@ -977,7 +1015,7 @@ VIDEO_UPLOAD_STATUS_TIMEOUT = 30
 def prepare_video_upload(api_key, workspace_url, project_url, body) -> dict:
     """Prepare a native video Source upload and obtain its signed PUT URL."""
     try:
-        response = requests.post(
+        response = http.post(
             f"{API_URL}/{workspace_url}/upload/video",
             params={"api_key": api_key},
             json={"project": project_url, **body},
@@ -993,7 +1031,7 @@ def prepare_video_upload(api_key, workspace_url, project_url, body) -> dict:
 def put_video_upload(signed_url, video_path, required_headers, content_type) -> None:
     """Stream original video bytes to the API-issued signed URL."""
     with open(video_path, "rb") as video:
-        response = requests.put(
+        response = http.put(
             signed_url,
             data=video,
             headers={"Content-Type": content_type, **required_headers},
@@ -1010,7 +1048,7 @@ def get_video_upload_status(api_key, workspace_url, video_id, *, timeout=None) -
     if timeout <= 0:
         raise ValueError("Video upload status timeout must be positive")
     try:
-        response = requests.get(
+        response = http.get(
             f"{API_URL}/{workspace_url}/upload/video/{video_id}",
             params={"api_key": api_key},
             timeout=timeout,
@@ -1039,19 +1077,24 @@ def init_zip_upload(
         body["tags"] = tags
     if batch_name is not None:
         body["batchName"] = batch_name
-    response = requests.post(url, params={"api_key": api_key}, json=body)
+    response = http.post(url, params={"api_key": api_key}, json=body)
     if response.status_code not in (200, 201):
         raise RoboflowError(response.text)
     return response.json()
 
 
-def upload_zip_to_signed_url(signed_url, zip_path) -> None:
-    """PUT the zip file to the GCS signed URL returned by init_zip_upload."""
+def upload_zip_to_signed_url(signed_url, zip_path, required_headers=None) -> None:
+    """PUT the zip file to the signed URL returned by init_zip_upload.
+
+    ``required_headers`` is the ``requiredHeaders`` map init_zip_upload returns
+    beside the URL. A signed URL may only validate with them: an Azure Blob SAS
+    needs ``x-ms-blob-type`` and, when it is create-only, ``If-None-Match``.
+    """
     with open(zip_path, "rb") as fh:
-        response = requests.put(
+        response = http.put(
             signed_url,
             data=fh,
-            headers={"Content-Type": "application/zip"},
+            headers={"Content-Type": "application/zip", **(required_headers or {})},
             timeout=(60, 3600),
         )
     if not response.ok:
@@ -1061,7 +1104,7 @@ def upload_zip_to_signed_url(signed_url, zip_path) -> None:
 def get_zip_upload_status(api_key, workspace_url, task_id) -> dict:
     """GET /{ws}/upload/zip/{task_id} — poll status of an async zip upload."""
     url = f"{API_URL}/{workspace_url}/upload/zip/{task_id}"
-    response = requests.get(url, params={"api_key": api_key})
+    response = http.get(url, params={"api_key": api_key})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1074,19 +1117,19 @@ def get_zip_upload_status(api_key, workspace_url, task_id) -> dict:
 
 def list_batches(api_key, workspace_url, project_url):
     """GET /{ws}/{proj}/batches — list established upload batches."""
-    response = requests.get(f"{API_URL}/{workspace_url}/{project_url}/batches", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/{project_url}/batches", params={"api_key": api_key})
     return _annotation_administration_response(response)
 
 
 def get_batch(api_key, workspace_url, project_url, batch_id):
     """GET /{ws}/{proj}/batches/{batch_id} — get an established upload batch."""
-    response = requests.get(f"{API_URL}/{workspace_url}/{project_url}/batches/{batch_id}", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/{project_url}/batches/{batch_id}", params={"api_key": api_key})
     return _annotation_administration_response(response)
 
 
 def list_annotation_batches(api_key, workspace_url, project_url, *, limit=50, after=None, show_empty=False):
     """List annotation-board batches with cursor pagination."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches",
         params=_annotation_pagination_params(api_key, limit=limit, after=after, show_empty=show_empty),
     )
@@ -1095,7 +1138,7 @@ def list_annotation_batches(api_key, workspace_url, project_url, *, limit=50, af
 
 def get_annotation_batch(api_key, workspace_url, project_url, batch_id):
     """Get one annotation-board batch."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/{batch_id}",
         params={"api_key": api_key},
     )
@@ -1104,7 +1147,7 @@ def get_annotation_batch(api_key, workspace_url, project_url, batch_id):
 
 def list_annotation_batch_images(api_key, workspace_url, project_url, batch_id, *, limit=50, after=None):
     """List image IDs in an annotation batch with cursor pagination."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/{batch_id}/images",
         params=_annotation_pagination_params(api_key, limit=limit, after=after),
     )
@@ -1116,7 +1159,7 @@ def create_annotation_batch(api_key, workspace_url, project_url, *, source_batch
     payload = {"sourceBatchId": source_batch_id, "imageIds": image_ids}
     if name:
         payload["name"] = name
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches",
         params={"api_key": api_key},
         json=payload,
@@ -1126,7 +1169,7 @@ def create_annotation_batch(api_key, workspace_url, project_url, *, source_batch
 
 def merge_annotation_batches(api_key, workspace_url, project_url, *, source_batch_ids, target_batch_id):
     """Move source-batch images into a target batch and remove the emptied sources."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/merge",
         params={"api_key": api_key},
         json={"sourceBatchIds": source_batch_ids, "targetBatchId": target_batch_id},
@@ -1134,9 +1177,34 @@ def merge_annotation_batches(api_key, workspace_url, project_url, *, source_batc
     return _annotation_administration_response(response)
 
 
+# Per-call cap on images moved into a batch, for imageIds and for the images a tag resolves to.
+MAX_MOVE_TO_BATCH_IMAGES = 1000
+
+
+def move_images_to_batch(
+    api_key, workspace_url, project_url, *, batch_name=None, batch_id=None, image_ids=None, tag=None
+):
+    """POST /{ws}/{proj}/annotation-batches/move — move images, by IDs or tag, into a batch named or identified."""
+    payload: Dict[str, Any] = {}
+    if image_ids is not None:
+        payload["imageIds"] = image_ids
+    if tag is not None:
+        payload["tag"] = tag
+    if batch_name is not None:
+        payload["batchName"] = batch_name
+    if batch_id is not None:
+        payload["batchId"] = batch_id
+    response = http.post(
+        f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/move",
+        params={"api_key": api_key},
+        json=payload,
+    )
+    return _annotation_administration_response(response)
+
+
 def delete_annotation_batch(api_key, workspace_url, project_url, batch_id, *, permanent=False):
     """Delete a batch, retaining its images as unassigned unless permanent is true."""
-    response = requests.delete(
+    response = http.delete(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-batches/{batch_id}",
         params={"api_key": api_key, "permanent": str(permanent).lower()},
     )
@@ -1145,7 +1213,7 @@ def delete_annotation_batch(api_key, workspace_url, project_url, batch_id, *, pe
 
 def list_annotation_jobs(api_key, workspace_url, project_url):
     """List all annotation jobs through the established jobs endpoint."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/jobs",
         params={"api_key": api_key},
     )
@@ -1154,7 +1222,7 @@ def list_annotation_jobs(api_key, workspace_url, project_url):
 
 def list_annotation_jobs_admin(api_key, workspace_url, project_url, *, limit=50, after=None, show_empty=False):
     """List annotation jobs through the administration endpoint with cursor pagination."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs",
         params=_annotation_pagination_params(api_key, limit=limit, after=after, show_empty=show_empty),
     )
@@ -1163,7 +1231,7 @@ def list_annotation_jobs_admin(api_key, workspace_url, project_url, *, limit=50,
 
 def get_annotation_job(api_key, workspace_url, project_url, job_id):
     """Get one annotation job through the established jobs endpoint."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/jobs/{job_id}",
         params={"api_key": api_key},
     )
@@ -1172,7 +1240,7 @@ def get_annotation_job(api_key, workspace_url, project_url, job_id):
 
 def get_annotation_job_admin(api_key, workspace_url, project_url, job_id):
     """Get one annotation job through the administration endpoint."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}",
         params={"api_key": api_key},
     )
@@ -1181,7 +1249,7 @@ def get_annotation_job_admin(api_key, workspace_url, project_url, job_id):
 
 def list_annotation_job_images(api_key, workspace_url, project_url, job_id, *, limit=50, after=None):
     """List image IDs assigned to a job with cursor pagination."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/images",
         params=_annotation_pagination_params(api_key, limit=limit, after=after),
     )
@@ -1195,7 +1263,7 @@ def create_annotation_job(api_key, workspace_url, project_url, *, name, batch_id
         payload["batchId"] = batch_id
     if assignees:
         payload["assignees"] = assignees
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/jobs",
         params={"api_key": api_key},
         json=payload,
@@ -1225,7 +1293,7 @@ def create_annotation_job_from_batch(
     }
     if instructions is not None:
         payload["instructionText"] = instructions
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/jobs",
         params={"api_key": api_key},
         json=payload,
@@ -1258,7 +1326,7 @@ def create_annotation_job_admin(
             if value is not None
         }
     )
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs",
         params={"api_key": api_key},
         json=payload,
@@ -1290,7 +1358,7 @@ def reassign_annotation_job_images(
             if value is not None
         }
     )
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/reassign-images",
         params={"api_key": api_key},
         json=payload,
@@ -1300,7 +1368,7 @@ def reassign_annotation_job_images(
 
 def add_images_to_annotation_job(api_key, workspace_url, project_url, job_id, *, image_ids):
     """Move selected images into an existing annotation job."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/images",
         params={"api_key": api_key},
         json={"imageIds": image_ids},
@@ -1330,7 +1398,7 @@ def update_annotation_job(
     }
     if len(payload) != 1:
         raise ValueError("Provide exactly one of labeler_email, reviewer_email, or instructions")
-    response = requests.patch(
+    response = http.patch(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}",
         params={"api_key": api_key},
         json=payload,
@@ -1340,7 +1408,7 @@ def update_annotation_job(
 
 def submit_annotation_job_for_review(api_key, workspace_url, project_url, job_id):
     """Advance a labeling job into review."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/submit-review",
         params={"api_key": api_key},
         json={},
@@ -1351,7 +1419,7 @@ def submit_annotation_job_for_review(api_key, workspace_url, project_url, job_id
 def return_annotation_job_for_edits(api_key, workspace_url, project_url, job_id, *, new_labeler_email=None):
     """Move a review job back to labeling, optionally with a new labeler."""
     payload = {"newLabelerEmail": new_labeler_email} if new_labeler_email else {}
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/return-edits",
         params={"api_key": api_key},
         json=payload,
@@ -1361,7 +1429,7 @@ def return_annotation_job_for_edits(api_key, workspace_url, project_url, job_id,
 
 def review_annotation_job_image(api_key, workspace_url, project_url, job_id, image_id, *, status):
     """Set the review status for one image in a job."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/images/{image_id}/status",
         params={"api_key": api_key},
         json={"status": status},
@@ -1371,7 +1439,7 @@ def review_annotation_job_image(api_key, workspace_url, project_url, job_id, ima
 
 def review_annotation_job_images(api_key, workspace_url, project_url, job_id, *, status, current_status):
     """Set a status for every job image matching the supplied current status."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/images/status",
         params={"api_key": api_key},
         json={"status": status, "currentStatus": current_status},
@@ -1402,7 +1470,7 @@ def accept_annotation_job_images(
     }
     if image_ids is not None:
         payload["imageIds"] = image_ids
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/accept",
         params={"api_key": api_key},
         json=payload,
@@ -1412,7 +1480,7 @@ def accept_annotation_job_images(
 
 def move_annotation_job_to_unassigned(api_key, workspace_url, project_url, job_id):
     """Remove a job while retaining its images in an unassigned batch."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/move-to-unassigned",
         params={"api_key": api_key},
         json={},
@@ -1422,7 +1490,7 @@ def move_annotation_job_to_unassigned(api_key, workspace_url, project_url, job_i
 
 def delete_annotation_job_annotations(api_key, workspace_url, project_url, job_id):
     """Delete project annotations from all images assigned to a job."""
-    response = requests.delete(
+    response = http.delete(
         f"{API_URL}/{workspace_url}/{project_url}/annotation-jobs/{job_id}/annotations",
         params={"api_key": api_key},
     )
@@ -1467,15 +1535,25 @@ def _autolabel_response(response):
     return _json_response_or_raise(response)
 
 
+def _reference_examples_payload(image_ids):
+    """``referenceExamples``: each labeled image of the project the model sees, by its id."""
+    if image_ids is None:
+        return None
+    if isinstance(image_ids, str):
+        image_ids = [image_ids]
+    return [{"imageId": image_id} for image_id in image_ids]
+
+
 def list_autolabel_models(api_key, workspace_url):
     """Fetch the foundation-model catalog for hosted auto-labeling.
 
     Calls ``GET /:workspace/autolabel/models``. Returns ``{models: [...]}``
-    where each entry carries ``id``, ``name``, ``guidance``, ``ontologyFormat``,
-    ``creditsPerImage``, ``isDefault`` and per-workspace ``available`` (with an
-    ``unavailableReason`` when the plan blocks a model).
+    where each entry carries ``id``, ``name``, ``labelType``, ``guidance``,
+    ``projectTypes``, ``ontologyFormat``, ``creditsPerImage``, ``isDefault``
+    and per-workspace ``available`` (with an ``unavailableReason`` when the
+    plan blocks a model); ``Workspace.autolabel_models`` lists every field.
     """
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/models",
         params={"api_key": api_key},
     )
@@ -1491,6 +1569,7 @@ def preview_autolabel(
     image,
     ontology=None,
     confidence_threshold=None,
+    reference_examples=None,
 ):
     """Preview one image with a foundation model before starting a job.
 
@@ -1498,6 +1577,8 @@ def preview_autolabel(
     created and no credits are spent. ``image`` is
     ``{"type": "url" | "base64", "value": ...}`` and ``ontology`` is keyed by
     prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``reference_examples`` lists the ids of labeled images of the project the
+    model sees as examples (Label by Example); see ``Project.autolabel``.
     Returns
     ``{model, predictions, summary, blockErrors?}``.
     """
@@ -1506,7 +1587,9 @@ def preview_autolabel(
         payload["ontology"] = ontology
     if confidence_threshold is not None:
         payload["confidenceThreshold"] = confidence_threshold
-    response = requests.post(
+    if reference_examples is not None:
+        payload["referenceExamples"] = _reference_examples_payload(reference_examples)
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/autolabel/preview",
         params={"api_key": api_key},
         json=payload,
@@ -1528,21 +1611,47 @@ def start_autolabel_job(
     run_nms=None,
     reviewer_email=None,
     model_options=None,
-    preserve_existing_annotations=None,
+    existing_annotations=None,
+    keypoint_confidence_threshold=None,
+    size_filter=None,
+    reference_examples=None,
+    workflow_id=None,
+    selected_output_name=None,
+    image_input_name=None,
+    input_values=None,
+    class_mapping=None,
 ):
     """Start a hosted auto-label job over a batch.
 
     Calls ``POST /:workspace/:project/autolabel``. ``model_type`` is sent
     as-is: a catalog id from ``list_autolabel_models`` (for example
-    ``gpt-6-astra-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
-    Roboflow model id in ``model_options["modelId"]``. ``ontology`` is keyed
-    by prompt: ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
+    ``gpt-6-2-sol-boxes`` or ``sam3-rle``) or ``custom_roboflow`` with the
+    Roboflow model id in ``model_options["modelId"]``, or ``video-segment``
+    to label a batch of videos in an action-recognition project, or
+    ``workflow`` to run the saved Workflow whose URL slug is ``workflow_id``
+    (see ``Project.autolabel``). A Workflow job sends ``workspaceName`` (this
+    workspace), ``selectedOutputName``, ``classMapping`` (Workflow class to
+    project class) and ``confidenceThresholds`` with a threshold for every
+    class it maps to, and optionally ``imageInputName`` (the worker defaults
+    it to ``image``) and ``inputValues``. ``ontology`` is keyed by prompt:
+    ``{"kitten": "cat"}`` labels prompt matches as class ``cat``.
     The backend fans
     ``default_confidence`` out across the ontology when
     ``confidence_thresholds`` is omitted and defaults ``num_images_to_label``
-    to the whole batch. ``preserve_existing_annotations`` keeps annotations
-    already on the images and only adds new ones; the server default (False)
-    replaces them. Returns ``{jobId, annotationJobId, message}``.
+    to the whole batch. ``existing_annotations`` is ``"replace"`` (the server
+    default), ``"preserve"`` or ``"merge"``; see ``Project.autolabel``.
+    ``keypoint_confidence_threshold`` (0-1, keypoint-detection projects
+    labeled with a trained keypoint model) is the lowest confidence a
+    predicted keypoint needs to be saved as visible; the server default is
+    0.6. ``size_filter`` is sent as ``sizeFilter``: any of ``minWidth``,
+    ``maxWidth``, ``minHeight`` and ``maxHeight`` in image pixels, e.g.
+    ``{"minWidth": 20, "maxWidth": 400}``. ``reference_examples`` lists the
+    ids of labeled images of the project the model sees as examples (Label by
+    Example), sent as ``referenceExamples``. Returns
+    ``{jobId, annotationJobId, message}``.
+
+    Raises:
+        ValueError: ``existing_annotations`` is not one of those modes.
     """
     payload = {"batchId": batch_id, "modelType": model_type}
     optional = {
@@ -1553,10 +1662,19 @@ def start_autolabel_job(
         "runNMS": run_nms,
         "reviewerEmail": reviewer_email,
         "modelOptions": model_options,
-        "preserveExistingAnnotations": preserve_existing_annotations,
+        "keypointConfidenceThreshold": keypoint_confidence_threshold,
+        "sizeFilter": size_filter,
+        "referenceExamples": _reference_examples_payload(reference_examples),
+        "workflowId": workflow_id,
+        "workspaceName": workspace_url if workflow_id is not None else None,
+        "selectedOutputName": selected_output_name,
+        "imageInputName": image_input_name,
+        "inputValues": input_values,
+        "classMapping": class_mapping,
     }
     payload.update({key: value for key, value in optional.items() if value is not None})
-    response = requests.post(
+    payload.update(existing_annotations_flags(existing_annotations))
+    response = http.post(
         f"{API_URL}/{workspace_url}/{project_url}/autolabel",
         params={"api_key": api_key},
         json=payload,
@@ -1567,9 +1685,10 @@ def start_autolabel_job(
 def get_autolabel_job(api_key, workspace_url, job_id):
     """Fetch per-subjob status and progress for a hosted auto-label job.
 
-    Calls ``GET /:workspace/autolabel/jobs/:jobId``.
+    Calls ``GET /:workspace/autolabel/jobs/:jobId``. Video jobs add
+    progress fields; ``Workspace.autolabel_job`` lists them.
     """
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/autolabel/jobs/{job_id}",
         params={"api_key": api_key},
     )
@@ -1583,7 +1702,7 @@ def get_autolabel_job(api_key, workspace_url, job_id):
 
 def list_folders(api_key, workspace_url):
     """GET /{ws}/groups — list project folders."""
-    response = requests.get(f"{API_URL}/{workspace_url}/groups", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/groups", params={"api_key": api_key})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1591,7 +1710,7 @@ def list_folders(api_key, workspace_url):
 
 def get_folder(api_key, workspace_url, group_id):
     """GET /{ws}/groups?groupId={id} — get folder details."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/groups",
         params={"api_key": api_key, "groupId": group_id},
     )
@@ -1607,7 +1726,7 @@ def create_folder(api_key, workspace_url, name, *, parent_id=None, project_ids=N
         payload["parent_id"] = parent_id
     if project_ids:
         payload["projects"] = project_ids
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/groups",
         params={"api_key": api_key},
         json=payload,
@@ -1622,7 +1741,7 @@ def update_folder(api_key, workspace_url, group_id, *, name=None):
     payload: Dict[str, Optional[str]] = {}
     if name:
         payload["name"] = name
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/groups/{group_id}",
         params={"api_key": api_key},
         json=payload,
@@ -1634,7 +1753,7 @@ def update_folder(api_key, workspace_url, group_id, *, name=None):
 
 def delete_folder(api_key, workspace_url, group_id):
     """DELETE /{ws}/groups/{id} — delete a project folder."""
-    response = requests.delete(
+    response = http.delete(
         f"{API_URL}/{workspace_url}/groups/{group_id}",
         params={"api_key": api_key},
     )
@@ -1647,7 +1766,7 @@ def delete_folder(api_key, workspace_url, group_id):
 
 def add_projects_to_folder(api_key, workspace_url, group_id, project_ids):
     """PATCH /{ws}/groups/{id}/projects — add projects to a folder."""
-    response = requests.patch(
+    response = http.patch(
         f"{API_URL}/{workspace_url}/groups/{group_id}/projects",
         params={"api_key": api_key},
         json={"projects": project_ids},
@@ -1658,7 +1777,7 @@ def add_projects_to_folder(api_key, workspace_url, group_id, project_ids):
 
 def remove_projects_from_folder(api_key, workspace_url, group_id, project_ids):
     """DELETE /{ws}/groups/{id}/projects — remove projects from a folder."""
-    response = requests.delete(
+    response = http.delete(
         f"{API_URL}/{workspace_url}/groups/{group_id}/projects",
         params={"api_key": api_key},
         json={"projects": project_ids},
@@ -1721,7 +1840,7 @@ def _normalize_workflow_config(config):
 
 def list_workflows(api_key, workspace_url):
     """GET /{ws}/workflows — list workflows."""
-    response = requests.get(f"{API_URL}/{workspace_url}/workflows", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/workflows", params={"api_key": api_key})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1729,7 +1848,7 @@ def list_workflows(api_key, workspace_url):
 
 def get_workflow(api_key, workspace_url, workflow_url):
     """GET /{ws}/workflows/{url} — get workflow details."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/workflows/{workflow_url}",
         params={"api_key": api_key},
     )
@@ -1768,7 +1887,7 @@ def create_workflow(api_key, workspace_url, *, name, url=None, config=None, temp
         "template": template,
         "config": config,
     }
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/createWorkflow",
         params=params,
     )
@@ -1799,7 +1918,7 @@ def update_workflow(api_key, workspace_url, *, workflow_id, workflow_name, workf
         "url": workflow_url,
         "config": config,
     }
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/updateWorkflow",
         params={"api_key": api_key},
         json=payload,
@@ -1811,7 +1930,7 @@ def update_workflow(api_key, workspace_url, *, workflow_id, workflow_name, workf
 
 def list_workflow_versions(api_key, workspace_url, workflow_url):
     """GET /{ws}/workflows/{url}/versions — list workflow versions."""
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/workflows/{workflow_url}/versions",
         params={"api_key": api_key},
     )
@@ -1838,7 +1957,7 @@ def fork_project(
         payload["url"] = url
     if source_project_slug:
         payload["source_project"] = source_project_slug
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{dest_workspace}/projects/fork",
         params={"api_key": api_key},
         json=payload,
@@ -1861,7 +1980,7 @@ def get_async_task(api_key, workspace_url, task_id):
     # ``/``, ``?`` or ``#`` cannot mutate the request path (and still send
     # the api_key with it).
     encoded_task_id = quote(task_id, safe="")
-    response = requests.get(
+    response = http.get(
         f"{API_URL}/{workspace_url}/asynctasks/{encoded_task_id}",
         params={"api_key": api_key},
     )
@@ -1879,7 +1998,7 @@ def get_async_task_at(api_key, polling_url):
     only attach the api_key. Falls back to ``get_async_task`` callers when
     no server-supplied URL is available.
     """
-    response = requests.get(polling_url, params={"api_key": api_key})
+    response = http.get(polling_url, params={"api_key": api_key})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1903,7 +2022,7 @@ def fork_workflow(api_key, workspace_url, *, source_workspace, source_workflow, 
         payload["name"] = name
     if url:
         payload["url"] = url
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/forkWorkflow",
         params={"api_key": api_key},
         json=payload,
@@ -1920,7 +2039,7 @@ def fork_workflow(api_key, workspace_url, *, source_workspace, source_workflow, 
 
 def get_billing_usage(api_key, workspace_url):
     """POST /{ws}/billing-usage-report — get billing usage report."""
-    response = requests.post(
+    response = http.post(
         f"{API_URL}/{workspace_url}/billing-usage-report",
         params={"api_key": api_key},
     )
@@ -1931,7 +2050,7 @@ def get_billing_usage(api_key, workspace_url):
 
 def get_plan_info(api_key):
     """GET /usage/plan — get workspace plan info and limits."""
-    response = requests.get(f"{API_URL}/usage/plan", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/usage/plan", params={"api_key": api_key})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1944,7 +2063,7 @@ def get_labeling_stats(api_key, workspace_url, *, start_date=None, end_date=None
         params["startDate"] = start_date
     if end_date:
         params["endDate"] = end_date
-    response = requests.get(f"{API_URL}/{workspace_url}/stats", params=params)
+    response = http.get(f"{API_URL}/{workspace_url}/stats", params=params)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -1957,7 +2076,7 @@ def get_labeling_stats(api_key, workspace_url, *, start_date=None, end_date=None
 
 def get_video_job_status(api_key, job_id):
     """GET /videoinfer?jobId={id} — check video inference job status."""
-    response = requests.get(f"{API_URL}/videoinfer", params={"api_key": api_key, "job_id": job_id})
+    response = http.get(f"{API_URL}/videoinfer", params={"api_key": api_key, "job_id": job_id})
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -2031,7 +2150,7 @@ def create_asset_library_batch_job(
     if display_name:
         payload["displayName"] = display_name
     response = _batch_processing_request(
-        requests.post,
+        http.post,
         _asset_library_batch_processing_url(workspace_url),
         headers=_batch_processing_headers(api_key),
         json=payload,
@@ -2050,7 +2169,7 @@ def list_batch_processing_jobs(api_key, workspace_url, *, page_size=10, next_pag
     if search:
         params["search"] = search
     response = _batch_processing_request(
-        requests.get,
+        http.get,
         _batch_processing_jobs_url(workspace_url),
         headers=_batch_processing_headers(api_key),
         params=params,
@@ -2065,7 +2184,7 @@ def get_batch_processing_job(api_key, workspace_url, job_id):
     """Get current metadata for one Batch Processing job."""
     encoded = quote(job_id, safe="")
     response = _batch_processing_request(
-        requests.get,
+        http.get,
         _batch_processing_jobs_url(workspace_url, f"/{encoded}"),
         headers=_batch_processing_headers(api_key),
         timeout=BATCH_PROCESSING_REQUEST_TIMEOUT,
@@ -2079,7 +2198,7 @@ def abort_batch_processing_job(api_key, workspace_url, job_id):
     """Abort one Batch Processing job."""
     encoded = quote(job_id, safe="")
     response = _batch_processing_request(
-        requests.post,
+        http.post,
         _batch_processing_jobs_url(workspace_url, f"/{encoded}/abort"),
         headers=_batch_processing_headers(api_key),
         json={},
@@ -2094,7 +2213,7 @@ def restart_batch_processing_job(api_key, workspace_url, job_id):
     """Restart one Batch Processing job with its existing configuration."""
     encoded = quote(job_id, safe="")
     response = _batch_processing_request(
-        requests.post,
+        http.post,
         _batch_processing_jobs_url(workspace_url, f"/{encoded}/restart"),
         headers=_batch_processing_headers(api_key),
         json={},
@@ -2117,7 +2236,7 @@ def search_universe(query, *, api_key=None, project_type=None, limit=12, page=1)
         params["api_key"] = api_key
     if project_type:
         params["type"] = project_type
-    response = requests.get(f"{API_URL}/universe/search", params=params)
+    response = http.get(f"{API_URL}/universe/search", params=params)
     if response.status_code != 200:
         raise RoboflowError(response.text)
     return response.json()
@@ -2161,7 +2280,7 @@ def delete_project(api_key, workspace_url, project_url):
     window; after 30 days the cleanup cron permanently removes it.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}?api_key={api_key}"
-    response = requests.delete(url)
+    response = http.delete(url)
     if response.status_code != 200:
         _raise_for_trash_response(response)
     return response.json()
@@ -2173,7 +2292,7 @@ def delete_version(api_key, workspace_url, project_url, version):
     Any in-flight training on the version will be cancelled automatically.
     """
     url = f"{API_URL}/{workspace_url}/{project_url}/{version}?api_key={api_key}"
-    response = requests.delete(url)
+    response = http.delete(url)
     if response.status_code != 200:
         _raise_for_trash_response(response)
     return response.json()
@@ -2184,7 +2303,7 @@ def delete_workflow(api_key, workspace_url, workflow_url):
     (30-day retention). Restore via `restore_trash_item(..., "workflow", ...)`.
     """
     url = f"{API_URL}/{workspace_url}/workflows/{workflow_url}?api_key={api_key}"
-    response = requests.delete(url)
+    response = http.delete(url)
     if response.status_code != 200:
         _raise_for_trash_response(response)
     return response.json()
@@ -2198,7 +2317,7 @@ def list_trash(api_key, workspace_url):
     `name`, `deletedAt`, `scheduledCleanupAt`, and (for versions) `parentId`.
     """
     url = f"{API_URL}/{workspace_url}/trash?api_key={api_key}"
-    response = requests.get(url)
+    response = http.get(url)
     if response.status_code != 200:
         _raise_for_trash_response(response)
     return response.json()
@@ -2216,7 +2335,7 @@ def restore_trash_item(api_key, workspace_url, item_type, item_id, parent_id=Non
     payload = {"type": item_type, "id": item_id}
     if parent_id is not None:
         payload["parentId"] = parent_id
-    response = requests.post(url, json=payload)
+    response = http.post(url, json=payload)
     if response.status_code != 200:
         _raise_for_trash_response(response)
     return response.json()
@@ -2302,7 +2421,7 @@ def _eval_get(api_key, workspace_url, path, params=None):
             if value is not None:
                 query[key] = value
     url = f"{API_URL}/{workspace_url}/model-evals{path}"
-    response = requests.get(url, params=query)
+    response = http.get(url, params=query)
     if response.status_code != 200:
         raise _model_eval_error_for(response)
     return response.json()
@@ -2460,6 +2579,19 @@ class _FullAccess:
 FULL_ACCESS = _FullAccess()
 
 
+class _ClearValue:
+    """Sentinel for "send JSON ``null``" on fields where ``None`` means "leave unchanged".
+
+    ``update_api_key(..., rotation_due_at=CLEAR)`` clears the key's rotation due date.
+    """
+
+    def __repr__(self) -> str:
+        return "CLEAR"
+
+
+CLEAR = _ClearValue()
+
+
 def list_api_keys(
     api_key: str,
     workspace_url: str,
@@ -2472,7 +2604,7 @@ def list_api_keys(
         params["includeDisabled"] = "true"
     if include_folders:
         params["includeFolders"] = "true"
-    response = requests.get(f"{API_URL}/{workspace_url}/api-keys", params=params)
+    response = http.get(f"{API_URL}/{workspace_url}/api-keys", params=params)
     if not response.ok:
         raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
@@ -2481,7 +2613,7 @@ def list_api_keys(
 def get_api_key(api_key: str, workspace_url: str, key_id: str) -> dict:
     """GET /{workspace}/api-keys/{keyId} — get a single API key by ID."""
     encoded = quote(key_id, safe="")
-    response = requests.get(f"{API_URL}/{workspace_url}/api-keys/{encoded}", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/api-keys/{encoded}", params={"api_key": api_key})
     if not response.ok:
         raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
@@ -2489,7 +2621,7 @@ def get_api_key(api_key: str, workspace_url: str, key_id: str) -> dict:
 
 def get_publishable_key(api_key: str, workspace_url: str) -> dict:
     """GET /{workspace}/api-keys/publishable — get the workspace publishable key."""
-    response = requests.get(f"{API_URL}/{workspace_url}/api-keys/publishable", params={"api_key": api_key})
+    response = http.get(f"{API_URL}/{workspace_url}/api-keys/publishable", params={"api_key": api_key})
     if not response.ok:
         raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
@@ -2503,6 +2635,8 @@ def create_api_key(
     folder_ids: Optional[List[str]] = None,
     custom_metadata: Optional[Dict] = None,
     protected: bool = False,
+    rotation_due_at: Optional[str] = None,
+    owners: Optional[List[str]] = None,
 ) -> dict:
     """POST /{workspace}/api-keys — create a new API key.
 
@@ -2511,8 +2645,11 @@ def create_api_key(
     own scopes, so a full-access credential creates a full-access key. Pass a list
     to scope the key (``role:<name>`` presets are accepted), ``[]`` for a key with
     no abilities, or ``FULL_ACCESS`` to send an explicit ``null`` (unscoped/full
-    access). ``scopes``, ``folder_ids``, and ``custom_metadata`` require the
-    Advanced API Keys plan feature — the backend returns 403 if unavailable.
+    access). ``rotation_due_at`` (ISO date or date-time, UTC, in the future) and
+    ``owners`` (member ids reminded before it; ``[]`` means everyone who can roll
+    the key) set the rotation schedule. ``scopes``, ``folder_ids``,
+    ``custom_metadata``, ``rotation_due_at`` and ``owners`` require the Advanced
+    API Keys plan feature — the backend returns 403 if unavailable.
     """
     body: Dict[str, Any] = {}
     if name is not None:
@@ -2528,7 +2665,11 @@ def create_api_key(
         body["customMetadata"] = custom_metadata
     if protected:
         body["protected"] = True
-    response = requests.post(f"{API_URL}/{workspace_url}/api-keys", params={"api_key": api_key}, json=body)
+    if rotation_due_at is not None:
+        body["rotationDueAt"] = rotation_due_at
+    if owners is not None:
+        body["owners"] = owners
+    response = http.post(f"{API_URL}/{workspace_url}/api-keys", params={"api_key": api_key}, json=body)
     if not response.ok:
         raise RoboflowError(response.text, status_code=response.status_code)
     return response.json()
@@ -2538,25 +2679,28 @@ def update_api_key(api_key: str, workspace_url: str, key_id: str, **fields: Any)
     """PATCH /{workspace}/api-keys/{keyId} — update an existing API key.
 
     Pass only the fields you want to change as keyword arguments:
-    ``name``, ``scopes``, ``custom_metadata``, ``protected``, ``disabled``.
+    ``name``, ``scopes``, ``custom_metadata``, ``protected``, ``disabled``,
+    ``rotation_due_at``, ``owners``.
     ``None`` values are omitted (left unchanged). To send explicit values,
     pass ``scopes=[]`` (no abilities), ``scopes=FULL_ACCESS`` (unscoped/full
-    access, serialized as ``null``), or ``custom_metadata={}`` (clear metadata).
+    access, serialized as ``null``), ``custom_metadata={}`` (clear metadata),
+    ``rotation_due_at=CLEAR`` (clear the due date, serialized as ``null``) or
+    ``owners=[]`` (remind everyone who can roll the key).
     The API cannot unprotect a key (``protected=False`` → 403).
     Disabling a protected key returns 409.
     """
     encoded = quote(key_id, safe="")
     # Canonical wire field is camelCase `customMetadata` (consistent with `folderIds`); callers may
     # pass the Pythonic `custom_metadata` kwarg, which is normalized here.
-    wire_aliases = {"custom_metadata": "customMetadata"}
+    wire_aliases = {"custom_metadata": "customMetadata", "rotation_due_at": "rotationDueAt"}
     body: Dict[str, Any] = {}
     for k, v in fields.items():
         wire_key = wire_aliases.get(k, k)
-        if v is FULL_ACCESS:
+        if v is FULL_ACCESS or v is CLEAR:
             body[wire_key] = None
         elif v is not None:
             body[wire_key] = v
-    response = requests.patch(
+    response = http.patch(
         f"{API_URL}/{workspace_url}/api-keys/{encoded}",
         params={"api_key": api_key},
         json=body,
@@ -2572,9 +2716,42 @@ def revoke_api_key(api_key: str, workspace_url: str, key_id: str) -> dict:
     Revoking a protected key returns 409. This action is irreversible.
     """
     encoded = quote(key_id, safe="")
-    response = requests.delete(
+    response = http.delete(
         f"{API_URL}/{workspace_url}/api-keys/{encoded}",
         params={"api_key": api_key},
+    )
+    if not response.ok:
+        raise RoboflowError(response.text, status_code=response.status_code)
+    return response.json()
+
+
+def roll_api_key(
+    api_key: str,
+    workspace_url: str,
+    key_id: str,
+    rotation_due_at: Optional[str] = None,
+    owners: Optional[List[str]] = None,
+) -> dict:
+    """POST /{workspace}/api-keys/{keyId}/roll — revoke a key and mint its replacement.
+
+    The replacement keeps the old key's name, scopes, folders, metadata, protection
+    and disabled state, and its secret ``key`` value is returned only here (shown
+    once). ``rotation_due_at`` (ISO date or date-time, UTC, in the future) and
+    ``owners`` set the replacement's rotation schedule; omitted, the old key's
+    schedule carries over. Both require the Advanced API Keys plan feature.
+    Rolling a protected or already rolled key returns 409; a credential that holds
+    less access than the target key gets 403.
+    """
+    encoded = quote(key_id, safe="")
+    body: Dict[str, Any] = {}
+    if rotation_due_at is not None:
+        body["rotationDueAt"] = rotation_due_at
+    if owners is not None:
+        body["owners"] = owners
+    response = http.post(
+        f"{API_URL}/{workspace_url}/api-keys/{encoded}/roll",
+        params={"api_key": api_key},
+        json=body or None,
     )
     if not response.ok:
         raise RoboflowError(response.text, status_code=response.status_code)

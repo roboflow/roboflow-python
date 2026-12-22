@@ -5,12 +5,10 @@ import os
 import urllib
 from typing import Optional
 
-import requests
-from PIL import Image
-
 from roboflow.config import KEYPOINT_DETECTION_MODEL, SERVERLESS_URL
 from roboflow.models.inference import InferenceModel
-from roboflow.util.image_utils import check_image_url
+from roboflow.util import http
+from roboflow.util.image_utils import check_image_url, open_local_prediction_image
 from roboflow.util.prediction import PredictionGroup
 
 
@@ -28,6 +26,7 @@ class KeypointDetectionModel(InferenceModel):
         version: Optional[str] = None,
         confidence: Optional[int] = 40,
         local: Optional[str] = None,
+        colors: Optional[dict] = None,
     ):
         """
         Create a ClassificationModel object through which you can run inference.
@@ -52,7 +51,7 @@ class KeypointDetectionModel(InferenceModel):
         self.name = name
         self.confidence = confidence
         self.version = version
-        self.colors = {}
+        self.colors = {} if colors is None else colors
         self.base_url = SERVERLESS_URL + "/"
 
         if self.name is not None and version is not None:
@@ -92,7 +91,8 @@ class KeypointDetectionModel(InferenceModel):
         # If image is local image
         if not hosted:
             # Open Image in RGB Format
-            image = Image.open(image_path).convert("RGB")
+            with open_local_prediction_image(image_path) as source:
+                image = source.convert("RGB")
             # Create buffer
             buffered = io.BytesIO()
             image.save(buffered, quality=90, format="JPEG")
@@ -101,7 +101,7 @@ class KeypointDetectionModel(InferenceModel):
             img_str = base64.b64encode(buffered.getvalue())
             img_str = img_str.decode("ascii")
             # Post to API and return response
-            resp = requests.post(
+            resp = http.post(
                 self.api_url,
                 data=img_str,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -110,7 +110,7 @@ class KeypointDetectionModel(InferenceModel):
             # Create API URL for hosted image (slightly different)
             self.api_url += "&image=" + urllib.parse.quote_plus(image_path)
             # POST to the API
-            resp = requests.post(self.api_url)
+            resp = http.post(self.api_url)
             img_dims = {"width": "0", "height": "0"}
 
         if resp.status_code != 200:

@@ -133,6 +133,7 @@ rf = roboflow.Roboflow(api_key="")
 
 </details>
 
+<!-- --8<-- [start:quickstart] -->
 ## Quickstart
 
 Below are some common methods used with the Roboflow Python package, presented concisely for reference. For a full library reference, refer to the [Roboflow API reference documentation](https://docs.roboflow.com/api-reference).
@@ -164,8 +165,8 @@ workspace.upload_dataset(
 
 version = project.version("VERSION_NUMBER")
 
-# upload model weights - yolov10
-version.deploy(model_type="yolov10", model_path=f”{HOME}/runs/detect/train/”, filename="weights.pt")
+# upload model weights - YOLOv8 Nano
+version.deploy(model_type="yolov8n", model_path=f"{HOME}/runs/detect/train/", filename="weights/best.pt")
 
 # run inference (a version may own several trained models; models() returns all of them)
 model = version.models()[0]
@@ -176,6 +177,8 @@ predictions = model.predict(img_url, hosted=True).json()
 
 print(predictions)
 ```
+
+<!-- --8<-- [end:quickstart] -->
 
 ### Search and Export
 
@@ -222,6 +225,8 @@ Within the workspace object you can perform actions like making a new project, l
 Within the project object, you can retrieve metadata about the project, list versions, generate a new dataset version with preprocessing and augmentation settings, train a model in your project, and upload images and annotations to your project.
 
 Within the version object, you can download the dataset version in any model format, train the version on Roboflow, and deploy your own external model to Roboflow.
+
+For custom OWLv2 checkpoints and Auto Label, see [Upload a custom OWLv2 model](docs/owlv2-upload.md).
 
 ## 🏆 Contributing
 

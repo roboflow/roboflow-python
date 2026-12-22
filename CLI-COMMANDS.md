@@ -268,6 +268,10 @@ roboflow annotation batch create -p my-project --source-batch-id <batch-id> \
   --image-id <image-id> --name "Review batch"
 roboflow annotation batch merge -p my-project --source-batch-id <source-id> \
   --target-batch-id <target-id> --yes
+# Regroup existing images into a batch, created by name if missing (max 1000 per call)
+roboflow annotation batch move -p my-project --batch-name serial-0042 --tag serial-0042
+roboflow annotation batch move -p my-project --batch-id <batch-id> \
+  --image-id <image-id> --image-id <image-id>
 
 roboflow annotation job admin-list -p my-project --limit 50
 roboflow annotation job admin-get <job-id> -p my-project
@@ -316,35 +320,85 @@ project.accept_annotation_job_images(
 roboflow autolabel models
 roboflow autolabel preview -p my-project -m sam3-rle --image https://example.com/sample.jpg \
   --class cat --class dog
-roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-astra-boxes \
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-2-sol-boxes \
   --ontology '{"a cat": "cat", "a dog": "dog"}' --confidence 0.5 --reviewer b@co.com
 roboflow autolabel start -p my-project --batch-id <batch-id> -m my-project/3 --model-type roboflow
-roboflow autolabel start -p my-project --batch-id <batch-id> -m sam3-rle --preserve-existing
+roboflow autolabel start -p my-project --batch-id <batch-id> -m sam3-rle --existing-annotations merge
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gpt-6-2-sol-boxes \
+  --min-width 20 --min-height 20 --max-width 400
+roboflow autolabel start -p my-keypoints --batch-id <batch-id> -m gemini-4-argon-keypoints
+roboflow autolabel start -p my-keypoints --batch-id <batch-id> -m my-keypoints/2 --model-type roboflow \
+  --keypoint-confidence 0.7
+roboflow autolabel start -p my-actions --batch-id <video-batch-id> -m video-segment \
+  --ontology '{"a person jumps": "jump"}' --model-options '{"sampleFps": 2}'
+roboflow autolabel start -p my-project --batch-id <batch-id> -m vehicle-detector --model-type workflow \
+  --workflow-output predictions --class-mapping '{"car": "vehicle", "truck": "vehicle"}' --confidence 0.4
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gemini-4-argon-boxes \
+  --ontology '{"a green umbrella": "umbrella"}' --reference-example <image-id> --reference-example <image-id>
 roboflow autolabel job <job-id>
 roboflow autolabel job <job-id> -p other-workspace/my-project
 ```
 
-`models` lists the catalog for the workspace (id, availability, credits per
-image, default). `preview` runs one image through a model for free so you can
-compare candidates before spending credits. `start` creates the job and prints
+`models` lists the catalog for the workspace (id, the project types each
+model labels, availability, credits per image, default, and whether it takes
+reference examples). `preview` runs one
+image through a model for free so you can compare candidates before spending
+credits. `start` creates the job and prints
 `jobId` and `annotationJobId`; poll it with `job`. Pass the ontology either as
 repeated `--class` flags or as `--ontology` JSON. The ontology is keyed by
 **prompt**, not by class: `'{"kitten": "cat", "tabby": "cat"}'` labels whatever
 matches either prompt as class `cat`. That direction is what lets several
 prompts share one output class. JSON options also accept a curl-style file
 reference (`--ontology @ontology.json`).
-`--image` accepts an HTTPS URL or a local file. By default a job replaces the
-annotations already on the batch images; `--preserve-existing` keeps them and
-only adds new ones. `job` looks the id up in your default workspace, so when
-the job was started with a `workspace/project` shorthand pass the same `-p` to
-`job`.
+`--image` accepts an HTTPS URL or a local file. `--existing-annotations` says
+what the job does with annotations already on the batch images: `replace` (the
+default) removes them, `preserve` keeps them and adds every prediction next to
+them, and `merge` keeps them and skips a prediction that overlaps an existing
+annotation of the same class (IoU of at least 0.5), so objects that are already
+labeled aren't duplicated. `--min-width`, `--max-width`, `--min-height` and
+`--max-height` drop labels whose box is outside those sizes, in image pixels (a
+label exactly at a limit is kept; classification projects ignore them).
+Keypoint-detection projects are labeled with a trained keypoint model or with a
+model whose project types in `models` include `keypoint-detection` (ex:
+`gemini-4-argon-keypoints`), which places the keypoints of each class skeleton;
+classes without a skeleton get no labels. With a trained keypoint model,
+`--keypoint-confidence` sets the lowest confidence a keypoint needs to be saved
+as visible (server default 0.6). `--reference-example`, repeated for up to 10
+images, shows the model labeled images of the project as examples (Label by
+Example): each must be in the project's dataset, not only in a batch or in
+review, with a box of the job's classes, and only the models marked in the
+`EXAMPLES` column of `models` take them. Action-recognition projects
+label a batch of up to 50 videos with `-m video-segment` (it is not in
+`models`): the ontology maps one action description to each class, and the
+class must already exist in the project. `--model-options '{"sampleFps": n}'`
+sets the frames per second the model sees (0.5 to 12, default 8). The job
+replaces each video's segments, but leaves a video with frame annotations
+unchanged (`preserved: true` in `job`).
+Video jobs do not take the image options (`--num-images`, `--confidence`,
+`--no-nms`, `--existing-annotations preserve|merge`, ...); the server refuses
+them. `job` shows video progress in `framesSampled` / `framesPlanned` and per
+video in `videos`. `--model-type workflow` labels the batch with the published
+version of a saved Workflow: `-m` is its URL (from `roboflow workflow list`), `--workflow-output`
+names the output that holds the predictions, and `--class-mapping` maps each
+class the Workflow outputs to the project class it is saved as (classes left
+out are dropped). Every mapped project class starts at `--confidence` (0.5 when
+omitted), or set them one by one with `--confidence-thresholds`. Pass the
+Workflow's other inputs with `--workflow-inputs` JSON, and its image input with
+`--workflow-image-input` when it is not named `image`. `job` looks the id up in
+your default workspace, so when the job was started with a `workspace/project`
+shorthand pass the same `-p` to `job`.
 
 The same operations are available in Python:
 
 ```python
 models = workspace.autolabel_models()["models"]
 preview = project.autolabel_preview("sam3-rle", "sample.jpg", ontology={"cat": "cat"})
-job = project.autolabel("batch-id", model="gpt-6-astra-boxes", ontology={"a cat": "cat"})
+job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat": "cat"},
+                        size_filter={"minWidth": 20, "minHeight": 20})
+job = project.autolabel("batch-id", model="vehicle-detector", model_type="workflow",
+                        workflow_output="predictions", class_mapping={"car": "vehicle"})
+job = project.autolabel("batch-id", model="gemini-4-argon-boxes", ontology={"a green umbrella": "umbrella"},
+                        reference_examples=["image-id-1", "image-id-2"])
 project.autolabel_job(job["jobId"])["status"]
 ```
 
@@ -525,7 +579,58 @@ roboflow workspace stats --start-date 2026-01-01 --end-date 2026-03-31
 roboflow universe search "hard hats" --type dataset --limit 5
 ```
 
+### Native video upload and segment annotation
+
+Action Recognition projects take whole videos as Sources. `video upload` streams the
+original MP4/MOV bytes without re-encoding, then reports the **canonical video ID** to use
+for every later action. That ID can differ from the ID reserved at the start of the upload,
+because identical content is deduplicated onto the existing Source.
+
+```bash
+# 1. Upload original bytes and wait for a terminal state (the default).
+roboflow video upload -p my-ar-project -f clip.mov --json
+# { "videoId": "aBcD1234", "status": "uploaded", "resolvedBatch": { ... } }
+```
+
+Pass `--no-wait` to return as soon as the bytes are stored, then poll separately.
+`video upload-status` reports ingestion state — it is distinct from `video status`, which
+checks a legacy video *inference* job.
+
+```bash
+# 2. Poll ingestion yourself.
+roboflow video upload -p my-ar-project -f clip.mov --no-wait --json
+roboflow video upload-status aBcD1234 -p my-ar-project --json
+roboflow video upload-status aBcD1234 -p my-ar-project --wait --poll-timeout 120
+```
+
+```bash
+# 3. Annotate segments from a complete roboflow-video-coco document.
+#    The file is forwarded unchanged, so native frame indices, PTS and
+#    rational time bases are preserved exactly as authored.
+roboflow video annotate -p my-ar-project -i aBcD1234 -a segments.json --json
+# { "success": true, "inDataset": true, "createdClasses": ["walking"] }
+```
+
+In `segments.json`, `segments` belongs at the document top level and
+`videos[0].time_base` is a rational object such as
+`{"numerator": 1, "denominator": 15360}`. `images` and `annotations` may be
+omitted; if supplied, each must be an empty array. Use the original video's
+probed PTS values rather than deriving them from frame indices or nominal FPS.
+
+Upload accepts `-b/--batch`, `-t/--tag` (comma-separated), `--metadata` (JSON object) and
+`-s/--split`. Annotate defaults to the API behaviour of adding the Source to the Dataset;
+override with `--no-add-to-dataset`, set the split with `-s/--split`, and pass `--overwrite`
+to replace segments that already differ (otherwise a conflicting save is rejected and an
+identical re-submit succeeds).
+
+Exit codes follow the CLI contract: `0` success, `1` error, `2` auth, `3` not found. A
+`failed` ingestion state and a `--wait` timeout both exit nonzero; the timeout message names
+the video ID so you can re-check it with `video upload-status`.
+
 ### Video inference
+
+Separate from native upload: this submits a legacy asynchronous inference job for a trained
+model version.
 
 ```bash
 roboflow video infer -p my-project -v 3 -f video.mp4 --fps 10
@@ -621,7 +726,7 @@ Version numbers are always numeric — that's how `x/y` is disambiguated between
 | `asynctasks` | Inspect async background tasks (e.g. project forks) |
 | `trash` | List items in Trash |
 | `universe` | Search Roboflow Universe |
-| `video` | Video inference |
+| `video` | Native video upload/status/annotation, and video inference |
 | `batch` | Batch processing jobs *(coming soon)* |
 | `completion` | Install or generate shell completion scripts (bash, zsh, fish) |
 

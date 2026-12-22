@@ -6,13 +6,13 @@ import urllib
 from typing import List, Optional, Tuple
 from urllib.parse import urljoin
 
-import requests
 from PIL import Image
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 from tqdm import tqdm
 
 from roboflow.config import API_URL
-from roboflow.util.image_utils import validate_image_path
+from roboflow.util import http
+from roboflow.util.image_utils import open_local_prediction_image, validate_image_path
 from roboflow.util.prediction import PredictionGroup
 
 SUPPORTED_ROBOFLOW_MODELS = ["batch-video"]
@@ -73,28 +73,22 @@ class InferenceModel:
         import numpy as np
 
         if isinstance(image_path, np.ndarray):
-            # Convert numpy array to PIL Image
-            image = Image.fromarray(image_path)
-            dimensions = image.size
-            image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
-            buffered = io.BytesIO()
-            image.save(buffered, quality=90, format="JPEG")
-            data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
-            return {}, {"data": data, "headers": {"Content-Type": data.content_type}}, image_dims
+            source = Image.fromarray(image_path)
+        else:
+            validate_image_path(image_path)
+            if urllib.parse.urlparse(image_path).scheme in ("http", "https"):
+                return {"image": image_path}, {}, None
+            source = open_local_prediction_image(image_path)
 
-        validate_image_path(image_path)
-
-        hosted_image = urllib.parse.urlparse(image_path).scheme in ("http", "https")
-
-        if hosted_image:
-            image_dims = {"width": "Undefined", "height": "Undefined"}
-            return {"image": image_path}, {}, image_dims
-
-        image = Image.open(image_path)
-        dimensions = image.size
-        image_dims = {"width": str(dimensions[0]), "height": str(dimensions[1])}
         buffered = io.BytesIO()
-        image.save(buffered, quality=90, format="JPEG")
+        with source as image:
+            image_dims = {"width": str(image.width), "height": str(image.height)}
+            if image.mode == "P":
+                # Resolve the palette even when PNG transparency is stored per entry.
+                image = image.convert("RGBA")
+            if image.mode in ("RGBA", "LA", "PA"):
+                image = image.convert("RGB")
+            image.save(buffered, quality=90, format="JPEG")
         data = MultipartEncoder(fields={"file": ("imageToUpload", buffered.getvalue(), "image/jpeg")})
         return (
             {},
@@ -107,12 +101,14 @@ class InferenceModel:
         Infers detections based on image from a specified model and image path.
 
         Args:
-            image_path (str): path to the image you'd like to perform prediction on
+            image_path (str): path to the image you'd like to perform prediction on.
+                Local JPEG coordinates follow the EXIF display orientation.
             prediction_type (str): type of prediction to perform
             **kwargs: Any additional kwargs will be turned into querystring params
 
         Returns:
-            PredictionGroup Object
+            A PredictionGroup for JSON responses, or the original JPEG bytes
+            when requesting format="image" and the server returns image/jpeg.
 
         Raises:
             Exception: Image path is not valid
@@ -134,11 +130,21 @@ class InferenceModel:
 
         params.update(**kwargs)
         url = f"{self.api_url}?{urllib.parse.urlencode(params)}"  # type: ignore[attr-defined]
-        response = requests.post(url, **request_kwargs)
+        response = http.post(url, **request_kwargs)
         response.raise_for_status()
 
+        if params.get("format") == "image":
+            media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if media_type == "image/jpeg":
+                return response.content
+
+        result = response.json()
+        if image_dims is None:
+            image = result.get("image") or {}
+            image_dims = {key: str(image.get(key) or "Undefined") for key in ("width", "height")}
+
         return PredictionGroup.create_prediction_group(
-            response.json(),
+            result,
             image_path=image_path,
             prediction_type=prediction_type,
             image_dims=image_dims,
@@ -219,7 +225,7 @@ class InferenceModel:
             headers = {"Content-Type": "application/json"}
 
             try:
-                response = requests.request("POST", url, headers=headers, data=payload)
+                response = http.request("POST", url, headers=headers, data=payload)
             except Exception as e:
                 raise Exception(f"Error uploading video: {e}")
 
@@ -240,7 +246,7 @@ class InferenceModel:
                 raise Exception(f"Error reading video: {e}")
 
             try:
-                result = requests.put(signed_url, data=video_data, headers=headers)
+                result = http.put(signed_url, data=video_data, headers=headers)
             except Exception as e:
                 raise Exception(f"There was an error uploading the video: {e}")
 
@@ -280,7 +286,7 @@ class InferenceModel:
         headers = {"Content-Type": "application/json"}
 
         try:
-            response = requests.request("POST", url, headers=headers, data=payload)
+            response = http.request("POST", url, headers=headers, data=payload)
         except Exception as e:
             raise Exception(f"Error starting video inference: {e}")
 
@@ -319,7 +325,7 @@ class InferenceModel:
 
         url = urljoin(API_URL, "/videoinfer/?api_key=" + self.__api_key + "&job_id=" + job_id)
         try:
-            response = requests.get(url, headers={"Content-Type": "application/json"})
+            response = http.get(url, headers={"Content-Type": "application/json"})
         except Exception as e:
             raise Exception(f"Error getting video inference results: {e}")
 
@@ -334,7 +340,7 @@ class InferenceModel:
             return {}  # Still running
         else:  # done
             output_signed_url = data["output_signed_url"]
-            inference_data = requests.get(output_signed_url, headers={"Content-Type": "application/json"})
+            inference_data = http.get(output_signed_url, headers={"Content-Type": "application/json"})
 
             # frame_offset and model name are top-level keys
             return inference_data.json()
@@ -393,13 +399,13 @@ class InferenceModel:
         # get pt url
         pt_api_url = f"{API_URL}/{workspace}/{project}/{self.version}/ptFile"
 
-        r = requests.get(pt_api_url, params={"api_key": self.__api_key})
+        r = http.get(pt_api_url, params={"api_key": self.__api_key})
 
         r.raise_for_status()
 
         pt_weights_url = r.json()["weightsUrl"]
 
-        response = requests.get(pt_weights_url, stream=True)
+        response = http.get(pt_weights_url, stream=True)
 
         # write the zip file to the desired location
         with open(location + "/weights.pt", "wb") as f:

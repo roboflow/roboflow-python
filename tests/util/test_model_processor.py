@@ -25,7 +25,6 @@ from roboflow.util.model_processor import (
     _filtered_args,
     _infer_yolo_size,
     _is_ptl_checkpoint,
-    _legacy_yolo_args,
     _require_rfdetr,
     _resolve_rfdetr_variant,
     _resolve_yolo_size,
@@ -58,7 +57,7 @@ class TaskOfModelTypeTest(unittest.TestCase):
     def test_segment(self):
         self.assertEqual(task_of_model_type("yolov11-seg"), TASK_SEG)
         self.assertEqual(task_of_model_type("rfdetr-seg-medium"), TASK_SEG)
-        self.assertEqual(task_of_model_type("yolov7-seg"), TASK_SEG)
+        self.assertEqual(task_of_model_type("yolov8-seg"), TASK_SEG)
 
     def test_pose(self):
         self.assertEqual(task_of_model_type("yolov11-pose"), TASK_POSE)
@@ -196,22 +195,6 @@ class ValidateModelTypeForProjectTest(unittest.TestCase):
         validate_model_type_for_project("yolov8", "some-new-type", "widgets")
 
 
-class LegacyYoloArgsTest(unittest.TestCase):
-    def test_reports_missing_batch_size(self):
-        with self.assertRaises(ModelPackagingError) as ctx:
-            _legacy_yolo_args({"imgsz": 640}, Path("opt.yaml"))
-        self.assertIn("batch_size", str(ctx.exception))
-
-    def test_reports_missing_image_size(self):
-        with self.assertRaises(ModelPackagingError) as ctx:
-            _legacy_yolo_args({"batch_size": 8}, Path("opt.yaml"))
-        self.assertIn("imgsz", str(ctx.exception))
-
-    def test_accepts_either_image_size_key(self):
-        self.assertEqual(_legacy_yolo_args({"imgsz": 640, "batch_size": 8}, Path("x")), {"imgsz": 640, "batch": 8})
-        self.assertEqual(_legacy_yolo_args({"img_size": 416, "batch_size": 4}, Path("x")), {"imgsz": 416, "batch": 4})
-
-
 class _FakeYoloModel:
     def __init__(self, yaml):
         self.yaml = yaml
@@ -275,15 +258,15 @@ class ResolveYoloSizeTest(unittest.TestCase):
 
     def test_bare_family_uninferable_raises_by_default(self):
         with self.assertRaises(SizeMismatchError):
-            _resolve_yolo_size("yolov10", _FakeYoloModel({}), [])
+            _resolve_yolo_size("yolov8", _FakeYoloModel({}), [])
 
     def test_bare_family_uninferable_proceeds_under_allow_mismatch(self):
         # The interactive retry sets allow_mismatch=True after the user confirms;
         # this branch must then converge (return) rather than raise forever.
         warnings: list = []
         self.assertEqual(
-            _resolve_yolo_size("yolov10", _FakeYoloModel({}), warnings, allow_mismatch=True),
-            "yolov10",
+            _resolve_yolo_size("yolov8", _FakeYoloModel({}), warnings, allow_mismatch=True),
+            "yolov8",
         )
         self.assertTrue(warnings and "bare family name" in warnings[0])
 
@@ -433,6 +416,18 @@ class PackageCustomWeightsTest(unittest.TestCase):
     def test_missing_model_path_raises_missing_file(self):
         with self.assertRaises(MissingFileError):
             package_custom_weights("yolonas", "/nonexistent/path/for/test")
+
+    def test_retired_yolo_families_fail_before_loading_weights(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for family in ("5", "7", "9", "10"):
+                for model_type in (f"yolov{family}", f"yolov{family}n", f"yolo{family}s-seg"):
+                    with self.subTest(model_type=model_type):
+                        with mock.patch.object(model_processor, "_import_required_module") as import_module:
+                            with mock.patch.object(model_processor, "_load_checkpoint") as load:
+                                with self.assertRaises(UnsupportedModelError):
+                                    package_custom_weights(model_type, tmp)
+                                import_module.assert_not_called()
+                                load.assert_not_called()
 
     def test_family_must_be_a_prefix_not_a_substring(self):
         # 'foo-yolov8n' merely contains a family token; the backend would
@@ -684,7 +679,7 @@ class PackageCustomWeightsTest(unittest.TestCase):
         self.assertIn("yaml", str(ctx.exception))
 
     def test_yolov11_missing_train_args_raises_packaging_error(self):
-        # yolov10/11/12/26 read args from checkpoint["train_args"]; a checkpoint
+        # yolov11/12/26 read args from checkpoint["train_args"]; a checkpoint
         # without it must fail with the ModelPackagingError contract.
         class DetectionModel:
             names = {0: "cat"}
@@ -726,6 +721,60 @@ class PackageCustomWeightsTest(unittest.TestCase):
                 self.assertIn("beta.pth", warning)
             finally:
                 bundle.cleanup()
+
+
+class PackageOwlV2Test(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.source = Path(self.directory.name)
+        for name, contents in {
+            "config.json": '{"model_type": "owlv2"}',
+            "processor_config.json": "{}",
+            "tokenizer_config.json": "{}",
+            "tokenizer.json": "{}",
+            "training_notes.txt": "not part of the model",
+            "owlv2.pth": "checkpoint",
+        }.items():
+            (self.source / name).write_text(contents)
+
+    def test_packages_raw_weights_without_loading_them(self):
+        with mock.patch.object(model_processor, "import_module", side_effect=AssertionError("No model load")):
+            bundle = package_custom_weights("owlv2", str(self.source), "owlv2.pth")
+        self.addCleanup(bundle.cleanup)
+        with zipfile.ZipFile(bundle.archive_path) as archive:
+            self.assertEqual(archive.read("weights.pt"), b"checkpoint")
+            self.assertNotIn("training_notes.txt", archive.namelist())
+            self.assertIn("processor_config.json", archive.namelist())
+        self.assertFalse((self.source / "weights.pt").exists())
+
+    def test_packages_weights_alone_for_explicit_queries(self):
+        for path in self.source.iterdir():
+            if path.name != "owlv2.pth":
+                path.unlink()
+        bundle = package_custom_weights("owlv2", str(self.source), "owlv2.pth")
+        self.addCleanup(bundle.cleanup)
+        with zipfile.ZipFile(bundle.archive_path) as archive:
+            self.assertEqual(archive.namelist(), ["weights.pt"])
+
+    def test_rejects_partial_tokenizer_overrides(self):
+        (self.source / "tokenizer_config.json").unlink()
+        (self.source / "tokenizer.json").unlink()
+        for name in ("tokenizer_config.json", "tokenizer.json", "special_tokens_map.json", "vocab.json"):
+            with self.subTest(name=name):
+                (self.source / name).write_text("{}")
+                with self.assertRaisesRegex(MissingFileError, "complete tokenizer override"):
+                    package_custom_weights("owlv2", str(self.source), "owlv2.pth")
+                (self.source / name).unlink()
+
+    def test_packages_legacy_tokenizer_override(self):
+        (self.source / "tokenizer.json").unlink()
+        (self.source / "vocab.json").write_text("{}")
+        (self.source / "merges.txt").write_text("#version: 0.2\n")
+        bundle = package_custom_weights("owlv2", str(self.source), "owlv2.pth")
+        self.addCleanup(bundle.cleanup)
+        with zipfile.ZipFile(bundle.archive_path) as archive:
+            self.assertLessEqual({"tokenizer_config.json", "vocab.json", "merges.txt"}, set(archive.namelist()))
 
 
 class ProcessHuggingfaceTest(unittest.TestCase):
@@ -1031,3 +1080,38 @@ class PackageRfdetrPtlTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLoadCheckpointErrors(unittest.TestCase):
+    """`_load_checkpoint` translates unpicklable-module failures into a usable error."""
+
+    def test_module_not_found_becomes_actionable_model_packaging_error(self):
+        # yolov5/v7/v9 checkpoints pickle `models.yolo` by reference, so torch raises
+        # ModuleNotFoundError when the training repo is not importable.
+        torch_module = mock.Mock()
+        torch_module.load.side_effect = ModuleNotFoundError("No module named 'models'", name="models")
+
+        with self.assertRaises(ModelPackagingError) as context:
+            model_processor._load_checkpoint(torch_module, Path("weights/best.pt"))
+
+        message = str(context.exception)
+        self.assertIn("models", message)
+        self.assertIn("yolov5", message)
+        self.assertIn("PYTHONPATH", message)
+        self.assertIsInstance(context.exception.__cause__, ModuleNotFoundError)
+
+    def test_successful_load_is_passed_through_unchanged(self):
+        torch_module = mock.Mock()
+        torch_module.load.return_value = {"model": "sentinel"}
+
+        result = model_processor._load_checkpoint(torch_module, Path("weights/best.pt"), map_location="cpu")
+
+        self.assertEqual(result, {"model": "sentinel"})
+        torch_module.load.assert_called_once_with(Path("weights/best.pt"), weights_only=False, map_location="cpu")
+
+    def test_other_errors_are_not_swallowed(self):
+        torch_module = mock.Mock()
+        torch_module.load.side_effect = RuntimeError("corrupt archive")
+
+        with self.assertRaises(RuntimeError):
+            model_processor._load_checkpoint(torch_module, Path("weights/best.pt"))

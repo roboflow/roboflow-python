@@ -1,15 +1,27 @@
 import json
 import os
+import posixpath
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from tqdm import tqdm
 
-from .image_utils import load_labelmap
+from . import image_utils
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".avif", ".heic"}
 ANNOTATION_EXTENSIONS = {".txt", ".json", ".xml", ".csv", ".jsonl"}
 LABELMAPS_EXTENSIONS = {".labels", ".yaml", ".yml"}
+
+
+SPLIT_DIRECTORIES = {
+    "train": "train",
+    "training": "train",
+    "val": "valid",
+    "valid": "valid",
+    "validation": "valid",
+    "test": "test",
+    "testing": "test",
+}
 
 
 def _patch_sep(filename):
@@ -37,7 +49,16 @@ def parsefolder(folder, is_classification=False):
         annotations = _loadAnnotations(folder, annotations)
         _map_annotations_to_images_1tomany(images, annotations)
     if is_classification:
-        _infer_classification_labels_from_folders(images)
+        # A shared CSV can target a split without living in it. An unrelated
+        # class folder with its own CSV does not establish a split layout.
+        has_split_manifest = any(
+            a.get("parsedType") == "multilabel_csv" and _directory_split(a["dirname"]) is not None for a in annotations
+        ) or any(
+            image.get("annotationfile", {}).get("type") == "classification_multilabel"
+            and _directory_split(image["dirname"]) is not None
+            for image in images
+        )
+        _infer_classification_labels_from_folders(images, has_split_manifest)
     return {
         "location": folder,
         "images": images,
@@ -78,7 +99,10 @@ def _describe_file(f):
     name = f.split("/")[-1]
     dirname = os.path.dirname(f)
     fullkey, extension = os.path.splitext(f)
-    fullkey2 = fullkey.replace("/labels", "").replace("/images", "")
+    # Use case-insensitive replacement to support various directory naming conventions
+    # (e.g., "Images", "images", "IMAGES", "Labels", "labels", "LABELS")
+    fullkey2 = re.sub(r"/labels", "", fullkey, flags=re.IGNORECASE)
+    fullkey2 = re.sub(r"/images", "", fullkey2, flags=re.IGNORECASE)
     key = os.path.splitext(name)[0]
     return {
         "file": f,
@@ -100,6 +124,23 @@ def _map_annotations_to_images_1to1(images, annotations):
             image["annotationfile"] = ann
             countmapped += 1
     if countmapped > 0:
+        # Mixed YOLO layouts can have both adjacent and mirrored labels. Only
+        # pair explicit labels/images directories; never reuse an exact match.
+        image_counts = Counter(i["fullkey"] for i in images)
+        mirrors = defaultdict(list)
+        for ann in annotations:
+            key = ann["fullkey"]
+            if ann["extension"] != ".txt" or key in imgmap:
+                continue
+            candidates = [
+                key[: match.start()] + "/images" + key[match.end() :] for match in re.finditer(r"/labels(?=/)", key)
+            ]
+            matches = [candidate for candidate in candidates if candidate in imgmap]
+            if len(matches) == 1:
+                mirrors[matches[0]].append(ann)
+        for key, labels in mirrors.items():
+            if image_counts[key] == 1 and len(labels) == 1:
+                imgmap[key].setdefault("annotationfile", labels[0])
         return True
     imgmap = {i["fullkey2"]: i for i in images}
     for ann in annotations:
@@ -110,25 +151,125 @@ def _map_annotations_to_images_1to1(images, annotations):
     return countmapped > 0
 
 
-def _map_annotations_to_images_1tomany(images, annotationFiles):
-    image_path_to_annotation_files = _build_image_to_annotationfile_index(annotationFiles)
-    imgRefMap, annotationMap = _build_image_and_annotation_maps(annotationFiles)
+def _directory_split(directory):
+    """Return the outermost split, ignoring class folders nested inside it."""
+    for part in directory.lower().split("/"):
+        if part in SPLIT_DIRECTORIES:
+            return SPLIT_DIRECTORIES[part]
+    return None
 
-    for image in tqdm(images):
-        # Get candidate annotation files for this image
-        rel_path = image["file"].lstrip("/")
-        candidate_annotations = (
-            image_path_to_annotation_files.get(rel_path, [])
-            or image_path_to_annotation_files.get(image["name"], [])
-            or image_path_to_annotation_files.get(image["key"], [])
-            or annotationFiles  # Fallback to all files for non-COCO formats
+
+def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
+    """Prefer explicit paths, adjacent files, files in the same subtree, then a unique basename."""
+    name = _patch_sep(reference)
+    directory = manifest["dirname"]
+    local_path = posixpath.normpath(posixpath.join(directory, name))
+    if local_path in paths:
+        return local_path, 0 if "/" in name or directory == "/" else 1
+    if "/" in name:
+        if not name.startswith(("./", "../")):
+            root_path = posixpath.normpath("/" + name.lstrip("/"))
+            if root_path in paths:
+                return root_path, 0
+        return None, 0
+
+    matches = paths_by_name.get(name, [])
+    while directory != "/" and matches:
+        nearby = [p for p in matches if p.startswith(directory + "/")]
+        if nearby:
+            matches = nearby
+            break
+        if posixpath.basename(directory).lower() in SPLIT_DIRECTORIES:
+            # Parallel trees (annotations/train and images/train) need not share
+            # a parent. Never borrow an image from a different explicit split.
+            split = _directory_split(directory)
+            same_split = [p for p in matches if _directory_split(posixpath.dirname(p)) == split]
+            if same_split:
+                matches = same_split
+                break
+            if len(matches) == 1 and _directory_split(posixpath.dirname(matches[0])) is None:
+                return matches[0], 3
+            return None, 0
+        directory = posixpath.dirname(directory)
+    if len(matches) > 1:
+        # Only exact COCO paths outrank this fallback unconditionally; basename
+        # and stem aliases must not hide an ambiguous row in another split.
+        if all("/" in p.lstrip("/") and p.lstrip("/") in coco for p in matches):
+            return None, 0
+        raise ValueError(
+            f"Ambiguous image {reference!r} in {manifest['file']}: {', '.join(matches)}. Use a relative path."
         )
+    if not matches:
+        return None, 0
+    return matches[0], 3 if directory == "/" else 2
 
-        for annotationFile in candidate_annotations:
-            format = annotationFile["parsedType"]
-            filtered_annotations = _filterIndividualAnnotations(image, annotationFile, format, imgRefMap, annotationMap)
-            if filtered_annotations:
-                image["annotationfile"] = filtered_annotations
+
+def _map_annotations_to_images_1tomany(images, annotationFiles):
+    index = _build_image_to_annotationfile_index(annotationFiles)
+    imgRefMap, annotationMap = _build_image_and_annotation_maps(annotationFiles)
+    paths = {im["file"] for im in images}
+    paths_by_name = defaultdict(list)
+    for image in images:
+        paths_by_name[image["name"]].append(image["file"])
+
+    # Resolve each distinct manifest/reference pair once. Different spellings of the
+    # same path in one manifest can carry different boxes or prompts for that image.
+    named = defaultdict(dict)
+    coco = {}
+    for reference, files in index.items():
+        for manifest in files:
+            if manifest["parsedType"] == "coco":
+                coco[reference] = manifest
+                break
+
+    for reference, files in index.items():
+        for filename, manifest in {f["file"]: f for f in files}.items():
+            if manifest["parsedType"] == "coco":
+                continue
+            target, rank = _resolve_image_reference(reference, manifest, paths, paths_by_name, coco)
+            if target is not None:
+                previous, references = named[target].get(filename, (rank, set()))
+                references.add(reference)
+                named[target][filename] = (min(rank, previous), references)
+
+    by_path = {f["file"]: f for f in annotationFiles}
+    order = {filename: i for i, filename in enumerate(by_path)}
+    for image in tqdm(images):
+        candidates = named.get(image["file"], {}).copy()
+        # COCO keeps the first matching manifest from its path/name/stem index.
+        rel_path = image["file"].lstrip("/")
+        for rank, key in ((-1, rel_path), (3, image["name"]), (4, image["key"])):
+            if key not in coco:
+                continue
+            filename = coco[key]["file"]
+            if rel_path == image["name"] and key == rel_path:
+                # A root image used the same lookup key for exact and bare references.
+                # Preserve file order for those bare rows, including a flattened COCO alias.
+                original = imgRefMap[f"{filename}/{key}"]["file_name"]
+                rank = 0 if _patch_sep(original).lstrip("/") == key else 3
+                # A COCO alias must not turn a distant fallback into a tie with a local manifest.
+                best_bare = min((priority for priority, refs in candidates.values() if key in refs), default=None)
+                candidates = {
+                    p: (rank if key in refs else max(1, priority), refs)
+                    for p, (priority, refs) in candidates.items()
+                    if key not in refs or priority == best_bare
+                }
+            candidates[filename] = (rank, set())
+            break
+        if not candidates:
+            continue
+        best_rank = min(rank for rank, _ in candidates.values())
+        best = [p for p, (rank, _) in candidates.items() if rank == best_rank]
+        named_matches = [p for p in best if by_path[p]["parsedType"] != "coco"]
+        if len(named_matches) > 1:
+            raise ValueError(f"Ambiguous annotations for {image['file']}: {', '.join(named_matches)}")
+        for filename in sorted(best, key=order.__getitem__):
+            manifest = by_path[filename]
+            filtered = _filterIndividualAnnotations(
+                image, manifest, manifest["parsedType"], imgRefMap, annotationMap, candidates[filename][1]
+            )
+            if filtered:
+                image["annotationfile"] = filtered
                 break
 
 
@@ -159,28 +300,28 @@ def _build_image_to_annotationfile_index(annotationFiles):
         elif parsedType == "createml":
             for entry in parsed:
                 image_name = entry.get("image")
-                if not image_name:
+                if not isinstance(image_name, str) or not image_name:
                     continue
                 index[image_name].append(annotationFile)
 
         elif parsedType == "csv":
             for ld in parsed.get("lines", []):
                 image_name = ld.get("file_name")
-                if not image_name:
+                if not isinstance(image_name, str) or not image_name:
                     continue
                 index[image_name].append(annotationFile)
 
         elif parsedType == "multilabel_csv":
             for row in parsed.get("rows", []):
                 image_name = row.get("file_name")
-                if not image_name:
+                if not isinstance(image_name, str) or not image_name:
                     continue
                 index[image_name].append(annotationFile)
 
         elif parsedType == "jsonl":
             for entry in parsed:
                 image_name = entry.get("image")
-                if not image_name:
+                if not isinstance(image_name, str) or not image_name:
                     continue
                 index[image_name].append(annotationFile)
 
@@ -216,7 +357,7 @@ def _build_image_and_annotation_maps(annotationFiles):
     return imgRefMap, annotationMap
 
 
-def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotationMap):
+def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotationMap, references):
     parsed = annotation["parsed"]
     if format == "coco":
         rel_path = image["file"].lstrip("/")
@@ -242,8 +383,8 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             annotations_for_image = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
             _annotation["rawText"] = json.dumps(
                 {
-                    "info": parsed["info"],
-                    "licenses": parsed["licenses"],
+                    "info": parsed.get("info", {}),
+                    "licenses": parsed.get("licenses", []),
                     "categories": parsed["categories"],
                     "images": [imgReference],
                     "annotations": annotations_for_image or [fake_annotation],
@@ -251,7 +392,7 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             )
             return _annotation
     elif format == "createml":
-        imgReferences = [i for i in parsed if i["image"] == image["name"]]
+        imgReferences = [i for i in parsed if isinstance(i.get("image"), str) and i["image"] in references]
         if len(imgReferences) > 1:
             print(f"warning: found multiple image entries for image {image['file']} in {annotation['file']}")
         if imgReferences:
@@ -262,7 +403,7 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             }
             return _annotation
     elif format == "csv":
-        imgLines = [ld["line"] for ld in parsed["lines"] if ld["file_name"] == image["name"]]
+        imgLines = [ld["line"] for ld in parsed["lines"] if ld["file_name"] in references]
         if imgLines:
             headers = parsed["headers"]
             _annotation = {
@@ -273,14 +414,16 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
         else:
             return None
     elif format == "multilabel_csv":
-        rows = [r for r in parsed["rows"] if r["file_name"] == image["name"]]
+        rows = [r for r in parsed["rows"] if r["file_name"] in references]
         if rows:
             labels = rows[0]["labels"]
             return {"type": "classification_multilabel", "labels": labels}
         else:
             return None
     elif format == "jsonl":
-        jsonlLines = [json.dumps(line) for line in parsed if line["image"] == image["name"]]
+        jsonlLines = [
+            json.dumps(line) for line in parsed if isinstance(line.get("image"), str) and line["image"] in references
+        ]
         if jsonlLines:
             _annotation = {"name": "annotation.jsonl", "rawText": "\n".join(jsonlLines)}
             return _annotation
@@ -290,6 +433,7 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
 def _loadAnnotations(folder, annotations):
     valid_extensions = {".json", ".csv", ".jsonl"}
     annotations = [a for a in annotations if a["extension"] in valid_extensions]
+    annotations = [a for a in annotations if a["extension"] != ".csv" or _is_annotation_csv(folder, a)]
     for ann in annotations:
         extension = ann["extension"]
         if extension == ".json":
@@ -307,6 +451,19 @@ def _loadAnnotations(folder, annotations):
             ann["parsed"] = parsed
             ann["parsedType"] = parsed.get("type", "csv")
     return annotations
+
+
+def _is_annotation_csv(folder, ann):
+    # _classes.csv holds multi-label classification. The rows of any other CSV go to the server, whose CSV
+    # parser reads boxes only from rows of six or more columns: a narrower CSV, like a table of image metadata,
+    # holds no annotations.
+    if ann["name"] == "_classes.csv":
+        return True
+    with open(f"{folder}{ann['file']}") as f:
+        columns = len(f.readline().split(","))
+    if columns < 6:
+        print(f"warning: skipping {ann['file']}: annotation CSVs have at least six columns")
+    return columns >= 6
 
 
 def _read_jsonl(path):
@@ -366,17 +523,21 @@ def _map_labelmaps_to_annotations(annotations, labelmaps):
     for ann in annotations:
         labelmap = labelmapmap.get(ann["dirname"]) or rootLabelmap
         if labelmap:
+            if "error" in labelmap:
+                raise labelmap["error"]
             ann["labelmap"] = labelmap["labelmap"]
 
 
 def _load_labelmaps(folder, labelmaps):
     for labelmap in labelmaps:
         try:
-            labelmap["labelmap"] = load_labelmap(f"{folder}{labelmap['file']}")
+            labelmap["labelmap"] = image_utils.load_labelmap(f"{folder}{labelmap['file']}")
+        except image_utils.AmbiguousLabelMapError as error:
+            # Ignore unrelated YAML files, but fail if this map is selected.
+            labelmap["error"] = error
         except Exception:
-            # raise Exception(f"failed to load labelmap {labelmap['file']}")
             pass
-    return [lm for lm in labelmaps if lm.get("labelmap")]
+    return [lm for lm in labelmaps if lm.get("labelmap") or "error" in lm]
 
 
 def _decide_split(images):
@@ -392,7 +553,7 @@ def _decide_split(images):
             i["split"] = "train"
 
 
-def _infer_classification_labels_from_folders(images):
+def _infer_classification_labels_from_folders(images, has_split_manifest=False):
     for image in images:
         if image.get("annotationfile"):
             continue
@@ -401,5 +562,14 @@ def _infer_classification_labels_from_folders(images):
             # Skip images in root directory or invalid paths
             continue
         class_name = os.path.basename(dirname)
+        if has_split_manifest:
+            # A split (or its images directory) holds data. Deeper class folders can
+            # legitimately be called "training" or "test".
+            parts = dirname.lower().split("/")
+            for index, part in enumerate(parts):
+                if part in SPLIT_DIRECTORIES:
+                    if parts[index + 1 :] in ([], ["images"]):
+                        class_name = None
+                    break
         if class_name and class_name != ".":
             image["annotationfile"] = {"classification_label": class_name, "type": "classification_folder"}

@@ -54,12 +54,7 @@ from roboflow.config import (
 from roboflow.util.versions import get_wrong_dependencies_versions, normalize_yolo_model_type
 
 SUPPORTED_MODELS = (
-    "yolov5",
-    "yolov7",
-    "yolov7-seg",
     "yolov8",
-    "yolov9",
-    "yolov10",
     "yolov11",
     "yolov12",
     "yolo26",
@@ -68,6 +63,7 @@ SUPPORTED_MODELS = (
     "paligemma2",
     "florence-2",
     "rfdetr",
+    "owlv2",
 )
 
 SUPPORTED_HUGGINGFACE_TYPES = (
@@ -116,12 +112,11 @@ SUPPORTED_RFDETR_TYPES = tuple(_RFDETR_MODEL_TYPE_TO_CLASS)
 DEFAULT_WEIGHTS_FILENAME = "weights/best.pt"
 
 # YOLO families Roboflow rejects without a size suffix (e.g. `yolov8` must be
-# `yolov8n`/`yolov8s`/...). Legacy yolov5/7/9 go through the opt.yaml path and are
-# intentionally excluded.
-ULTRALYTICS_YOLO_FAMILIES = ("yolov8", "yolov10", "yolov11", "yolov12", "yolo26")
+# `yolov8n`/`yolov8s`/...).
+ULTRALYTICS_YOLO_FAMILIES = ("yolov8", "yolov11", "yolov12", "yolo26")
 
 # Canonical (depth_multiple, width_multiple) -> size letter for the classic YOLO
-# scaling (v5/v8/v9/v10). Newer families (v11+) instead store an explicit ``scale``
+# scaling in v8. Newer families (v11+) instead store an explicit ``scale``
 # letter in the model yaml, which is read first.
 YOLO_DEPTH_WIDTH_TO_SIZE = {
     (0.33, 0.25): "n",
@@ -462,7 +457,11 @@ def _process_model(
             f"It must start with a supported family: {', '.join(SUPPORTED_MODELS)}."
         )
 
-    if model_type.startswith(("paligemma", "paligemma2", "florence-2")):
+    if model_type == "owlv2":
+        return _process_owlv2(model_path, filename, build_dir)
+    elif model_type.startswith("owlv2"):
+        raise UnsupportedModelError("Use model_type='owlv2' for OWLv2 checkpoints.")
+    elif model_type.startswith(("paligemma", "paligemma2", "florence-2")):
         return _process_huggingface(model_type, model_path, build_dir)
     if model_type.startswith("yolonas"):
         return _process_yolonas(model_type, model_path, filename, build_dir)
@@ -549,20 +548,21 @@ def _load_checkpoint(torch_module: Any, checkpoint_path: Path, *, map_location: 
     kwargs: dict[str, Any] = {"weights_only": False}
     if map_location is not None:
         kwargs["map_location"] = map_location
-    return torch_module.load(checkpoint_path, **kwargs)
-
-
-def _legacy_yolo_args(opts: dict[str, Any], opt_path: Path) -> dict[str, Any]:
-    """Return required legacy YOLO upload args from opt.yaml."""
-    if "imgsz" in opts:
-        image_size = opts["imgsz"]
-    elif "img_size" in opts:
-        image_size = opts["img_size"]
-    else:
-        raise ModelPackagingError(f"{opt_path} is missing required key 'imgsz' or 'img_size'.")
-    if "batch_size" not in opts:
-        raise ModelPackagingError(f"{opt_path} is missing required key 'batch_size'.")
-    return {"imgsz": image_size, "batch": opts["batch_size"]}
+    try:
+        return torch_module.load(checkpoint_path, **kwargs)
+    except ModuleNotFoundError as error:
+        # yolov5/v7/v9 checkpoints pickle their model classes by reference (models.yolo,
+        # utils.*), so unpickling only resolves when the training repository is
+        # importable. Raised bare, this surfaces as "No module named 'models'" with no
+        # indication that the checkpoint, not roboflow, is what needs the extra module.
+        raise ModelPackagingError(
+            f"Could not load {checkpoint_path}: the checkpoint references the module "
+            f"'{error.name}', which is not importable here. Checkpoints produced by the "
+            "yolov5, yolov7 and yolov9 training repositories store their model classes by "
+            "reference, so they can only be unpickled from an environment where that "
+            "repository is importable. Run the upload from the training repository's "
+            "directory, or add it to PYTHONPATH."
+        ) from error
 
 
 def _infer_yolo_size(model_instance: Any) -> str | None:
@@ -703,8 +703,6 @@ def _process_yolo(
             allow_mismatch=allow_dependency_mismatch,
             warnings=warnings,
         )
-    elif "yolov10" in model_type:
-        ultralytics = _import_required_module("ultralytics", "pip install ultralytics")
     elif "yolov11" in model_type:
         ultralytics = _import_required_module("ultralytics", "pip install 'ultralytics>=8.3.0'")
         _check_dependency_version(
@@ -758,50 +756,33 @@ def _process_yolo(
             )
 
     class_names = _class_names_from_model_instance(model_instance)
-    if any(name in model_type for name in ULTRALYTICS_YOLO_FAMILIES):
-        if ultralytics is None:
-            ultralytics = _import_required_module("ultralytics", "pip install ultralytics")
-        model_yaml = _require_model_attr(model_instance, "yaml", model_type)
-        if (
-            "-cls" in model_type
-            or model_type.startswith("yolov10")
-            or model_type.startswith("yolov11")
-            or model_type.startswith("yolov12")
-            or model_type.startswith("yolo26")
-        ):
-            if not isinstance(model_yaml, dict) or "nc" not in model_yaml:
-                raise ModelPackagingError(
-                    f"The {model_type} checkpoint's model config (model.yaml) is missing 'nc'; "
-                    "it does not look like a complete Ultralytics training checkpoint."
-                )
-            nc = model_yaml["nc"]
-            args = _require_checkpoint_field(checkpoint, "train_args", model_type)
-        else:
-            nc = _require_model_attr(model_instance, "nc", model_type)
-            args = _require_model_attr(model_instance, "args", model_type)
-        model_artifacts: dict[str, Any] = {
-            "names": class_names,
-            "yaml": model_yaml,
-            "nc": nc,
-            "args": _filtered_args(args),
-            "ultralytics_version": ultralytics.__version__,
-            "model_type": model_type,
-        }
+    if ultralytics is None:
+        ultralytics = _import_required_module("ultralytics", "pip install ultralytics")
+    model_yaml = _require_model_attr(model_instance, "yaml", model_type)
+    if (
+        "-cls" in model_type
+        or model_type.startswith("yolov11")
+        or model_type.startswith("yolov12")
+        or model_type.startswith("yolo26")
+    ):
+        if not isinstance(model_yaml, dict) or "nc" not in model_yaml:
+            raise ModelPackagingError(
+                f"The {model_type} checkpoint's model config (model.yaml) is missing 'nc'; "
+                "it does not look like a complete Ultralytics training checkpoint."
+            )
+        nc = model_yaml["nc"]
+        args = _require_checkpoint_field(checkpoint, "train_args", model_type)
     else:
-        # yolov5 / yolov7 / yolov9 read their upload args from opt.yaml
-        opt_path = model_path / "opt.yaml"
-        if not opt_path.exists():
-            raise MissingFileError(f"You must provide an opt.yaml file at '{opt_path}' for {model_type} uploads.")
-        with opt_path.open() as stream:
-            opts = yaml.safe_load(stream) or {}
-        model_artifacts = {
-            "names": class_names,
-            "nc": _require_model_attr(model_instance, "nc", model_type),
-            "args": _legacy_yolo_args(opts, opt_path),
-            "model_type": model_type,
-        }
-        if hasattr(model_instance, "yaml"):
-            model_artifacts["yaml"] = model_instance.yaml
+        nc = _require_model_attr(model_instance, "nc", model_type)
+        args = _require_model_attr(model_instance, "args", model_type)
+    model_artifacts: dict[str, Any] = {
+        "names": class_names,
+        "yaml": model_yaml,
+        "nc": nc,
+        "args": _filtered_args(args),
+        "ultralytics_version": ultralytics.__version__,
+        "model_type": model_type,
+    }
 
     (build_dir / "model_artifacts.json").write_text(json.dumps(model_artifacts))
     torch.save(model_instance.state_dict(), build_dir / "state_dict.pt")
@@ -1123,6 +1104,46 @@ def _process_rfdetr(
         ],
     )
     return archive_path, model_type, warnings
+
+
+def _process_owlv2(model_path: Path, filename: str, build_dir: Path) -> tuple[Path, str, list[str]]:
+    tokenizer_files = {
+        "added_tokens.json",
+        "merges.txt",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.json",
+    }
+    optional = tokenizer_files | {
+        "config.json",
+        "preprocessor_config.json",
+        "processor_config.json",
+    }
+    files = {name: _resolve_within_source(model_path, name) for name in optional}
+    present = {name for name, path in files.items() if path.is_file()}
+    # The export job is the authority on these files, because uploads can bypass the SDK. The SDK
+    # repeats only the file-set rules, so that a doomed upload fails here and not in a remote job
+    # after a multi-gigabyte transfer. File contents are validated by the export job alone.
+    if present & tokenizer_files and (
+        "tokenizer_config.json" not in present
+        or not ("tokenizer.json" in present or {"vocab.json", "merges.txt"} <= present)
+    ):
+        raise MissingFileError(
+            "Provide a complete tokenizer override: tokenizer_config.json and either tokenizer.json "
+            "or both vocab.json and merges.txt. Omit all tokenizer files to use the standard OWLv2 tokenizer."
+        )
+    weights = _resolve_within_source(model_path, filename)
+    if not weights.is_file():
+        raise MissingFileError(
+            f"OWLv2 weights file '{weights}' was not found. Set filename to the checkpoint's relative path."
+        )
+    archive_path = build_dir / "roboflow_deploy.zip"
+    _write_zip(
+        archive_path,
+        [(weights, "weights.pt", True)] + [(path, name, False) for name, path in sorted(files.items())],
+    )
+    return archive_path, "owlv2", []
 
 
 def _process_huggingface(

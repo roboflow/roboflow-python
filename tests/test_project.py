@@ -1,5 +1,7 @@
 import json
 import os
+import traceback
+from copy import deepcopy
 from unittest.mock import patch
 
 import requests
@@ -7,8 +9,9 @@ import responses
 from responses.matchers import json_params_matcher
 
 from roboflow import API_URL
-from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError
+from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError, RoboflowError
 from roboflow.config import DEFAULT_BATCH_NAME
+from roboflow.core.training import TrainedModel
 from tests import PROJECT_NAME, ROBOFLOW_API_KEY, WORKSPACE_NAME, RoboflowTest, ordered
 
 
@@ -77,6 +80,189 @@ class TestProject(RoboflowTest):
         }
 
         return mocks
+
+    def test_train_generates_type_appropriate_default_preprocessing(self):
+        project_types = [
+            ("object-detection", "Stretch to"),
+            ("classification", "Stretch to"),
+            ("instance-segmentation", "Stretch to"),
+            ("semantic-segmentation", "Stretch to"),
+            ("keypoint-detection", "Stretch to"),
+        ]
+
+        for project_type, resize_format in project_types:
+            with self.subTest(project_type=project_type):
+                self.project.type = project_type
+                generation_response = responses.add(
+                    responses.POST,
+                    f"{API_URL}/{WORKSPACE_NAME}/{PROJECT_NAME}/generate?api_key={ROBOFLOW_API_KEY}",
+                    json={"version": 1, "message": "Generated"},
+                    status=200,
+                    match=[
+                        json_params_matcher(
+                            {
+                                "preprocessing": {
+                                    "auto-orient": True,
+                                    "resize": {"width": 640, "height": 640, "format": resize_format},
+                                },
+                                "augmentation": {},
+                            }
+                        )
+                    ],
+                )
+
+                with patch("roboflow.core.version.Version.train", return_value=True):
+                    self.assertTrue(self.project.train())
+
+                self.assertEqual(generation_response.call_count, 1)
+
+    def _mock_obb_generation(self):
+        self.project.type = "oriented-object-detection"
+        project_url = f"{API_URL}/{WORKSPACE_NAME}/{PROJECT_NAME}"
+        version_url = f"{project_url}/2"
+        responses.replace(
+            responses.GET,
+            f"{project_url}?api_key={ROBOFLOW_API_KEY}",
+            json={
+                "versions": [
+                    {
+                        "id": f"{WORKSPACE_NAME}/{PROJECT_NAME}/2",
+                        "created": 0,
+                        "images": 10,
+                        "splits": {"train": 8, "valid": 2, "test": 0},
+                        "preprocessing": {},
+                        "augmentation": {},
+                    },
+                ],
+            },
+        )
+        generation = responses.add(
+            responses.POST,
+            f"{project_url}/generate?api_key={ROBOFLOW_API_KEY}",
+            json={"version": 2, "message": "Generated"},
+            match=[
+                json_params_matcher(
+                    {
+                        "preprocessing": {
+                            "auto-orient": True,
+                            "resize": {"width": 640, "height": 640, "format": "Fit (black edges) in"},
+                        },
+                        "augmentation": {},
+                    }
+                )
+            ],
+        )
+        responses.add(
+            responses.GET,
+            f"{version_url}?api_key={ROBOFLOW_API_KEY}&nocache=true",
+            json={"version": {"generating": False, "images": 10}},
+        )
+        return generation, f"{version_url}/v2/trainings"
+
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_obb_returns_model_from_the_started_run(self, _sleep):
+        generation, trainings_url = self._mock_obb_generation()
+        start_url = f"{trainings_url}?api_key={ROBOFLOW_API_KEY}"
+        start_body = {"ensureExport": True, "speed": "fast", "checkpoint": "example-checkpoint"}
+        pending = responses.add(
+            responses.POST,
+            start_url,
+            status=409,
+            json={
+                "error": "Preparing the training export.",
+                "code": "TRAINING_EXPORT_PENDING",
+                "retryable": True,
+                "details": {"format": "coco-obb", "progress": 0.25},
+            },
+            match=[json_params_matcher(start_body)],
+        )
+        started = responses.add(
+            responses.POST,
+            start_url,
+            json={"trainingId": "training-1", "status": "queued", "jobId": "job-1"},
+            match=[json_params_matcher(start_body)],
+        )
+        status_url = f"{trainings_url}/get?api_key={ROBOFLOW_API_KEY}&trainingId=training-1"
+        running = responses.add(
+            responses.GET,
+            status_url,
+            json={"trainingId": "training-1", "status": "running", "models": []},
+        )
+        model_id = f"{WORKSPACE_NAME}/example-oriented-model"
+        responses.add(
+            responses.GET,
+            status_url,
+            json={
+                "trainingId": "training-1",
+                "status": "finished",
+                "models": [{"modelId": model_id, "modelType": "rfdetr-obb-example", "metrics": {"mAP": 0.75}}],
+            },
+        )
+
+        model = self.project.train(speed="fast", checkpoint="example-checkpoint")
+
+        self.assertIsInstance(model, TrainedModel)
+        self.assertEqual(model.model_id, model_id)
+        self.assertEqual(model.metrics, {"mAP": 0.75})
+        self.assertEqual(
+            (generation.call_count, pending.call_count, started.call_count, running.call_count), (1, 1, 1, 1)
+        )
+
+    @patch("roboflow.core.version.time.sleep")
+    def test_train_obb_does_not_retry_a_different_conflict(self, _sleep):
+        generation, trainings_url = self._mock_obb_generation()
+        conflict = responses.add(
+            responses.POST,
+            f"{trainings_url}?api_key={ROBOFLOW_API_KEY}",
+            status=409,
+            json={"error": {"code": "LEGACY_VERSION_SINGLE_MODEL", "message": "This version already has a training."}},
+            match=[json_params_matcher({"ensureExport": True})],
+        )
+
+        with self.assertRaisesRegex(RoboflowError, "Dataset version 2 was created.*already has a training"):
+            self.project.train()
+
+        self.assertEqual((generation.call_count, conflict.call_count), (1, 1))
+
+    def test_train_obb_reports_an_unconfirmed_submission_without_retrying(self):
+        generation, trainings_url = self._mock_obb_generation()
+        start_url = f"{trainings_url}?api_key={ROBOFLOW_API_KEY}"
+        submission = responses.add(responses.POST, start_url, body=requests.ReadTimeout(f"Timed out: {start_url}"))
+
+        with self.assertRaisesRegex(
+            RoboflowError, "Dataset version 2 was created.*Could not confirm whether training started"
+        ) as raised:
+            self.project.train()
+
+        self.assertNotIn(ROBOFLOW_API_KEY, "".join(traceback.format_exception(raised.exception)))
+        self.assertEqual((generation.call_count, submission.call_count), (1, 1))
+
+    def test_train_preserves_explicit_obb_version_settings(self):
+        self.project.type = "oriented-object-detection"
+        version_settings = [
+            {
+                "preprocessing": {
+                    "resize": {"width": 320, "height": 480, "format": "Stretch to"},
+                },
+                "augmentation": {"flip": {"horizontal": True}},
+            },
+            {"preprocessing": {}, "augmentation": {}},
+        ]
+
+        for settings in version_settings:
+            with self.subTest(settings=settings):
+                generation_response = responses.add(
+                    responses.POST,
+                    f"{API_URL}/{WORKSPACE_NAME}/{PROJECT_NAME}/generate?api_key={ROBOFLOW_API_KEY}",
+                    json={"version": 1, "message": "Generated"},
+                    status=200,
+                    match=[json_params_matcher(settings)],
+                )
+
+                with patch("roboflow.core.version.Version.train", return_value=True):
+                    self.assertTrue(self.project.train(new_version_settings=deepcopy(settings)))
+
+                self.assertEqual(generation_response.call_count, 1)
 
     def test_check_valid_image_with_accepted_formats(self):
         images_to_test = [
@@ -155,6 +341,37 @@ class TestProject(RoboflowTest):
             )
 
         self.assertEqual(str(error.exception), "Image was already annotated.")
+
+    ANNOTATE_URL = (
+        f"{API_URL}/dataset/{PROJECT_NAME}/annotate/img-1?api_key={ROBOFLOW_API_KEY}&name=valid_annotation.json"
+    )
+
+    def _save_annotation(self, num_retry_uploads):
+        with patch("roboflow.util.general.time.sleep"):
+            return self.project.save_annotation(
+                annotation_path="tests/annotations/valid_annotation.json",
+                image_id="img-1",
+                num_retry_uploads=num_retry_uploads,
+            )
+
+    def test_save_annotation_retries_a_failed_save(self):
+        responses.add(responses.POST, self.ANNOTATE_URL, json={"error": {"message": "Internal error"}}, status=500)
+        responses.add(responses.POST, self.ANNOTATE_URL, json={"success": True}, status=200)
+
+        annotation, _, retry_attempts = self._save_annotation(num_retry_uploads=2)
+
+        self.assertEqual(annotation, {"success": True})
+        self.assertEqual(retry_attempts, 1)
+        responses.assert_call_count(self.ANNOTATE_URL, 2)
+
+    def test_save_annotation_raises_after_the_configured_retries(self):
+        responses.add(responses.POST, self.ANNOTATE_URL, json={"error": {"message": "Internal error"}}, status=500)
+
+        with self.assertRaises(AnnotationSaveError) as error:
+            self._save_annotation(num_retry_uploads=2)
+
+        self.assertEqual(str(error.exception), "Internal error")
+        responses.assert_call_count(self.ANNOTATE_URL, 3)
 
     def test_upload_single_file_returns_result(self):
         """upload() should return a list with the single_upload result dict for a single file (#254)."""
@@ -941,13 +1158,32 @@ class TestProject(RoboflowTest):
         results = self.project.search()
         self.assertEqual(len(results), 2)
 
+    def test_search_raises_the_api_error(self):
+        message = "Invalid search request."
+        responses.add(
+            responses.POST,
+            f"{API_URL}/{WORKSPACE_NAME}/{PROJECT_NAME}/search?api_key={ROBOFLOW_API_KEY}",
+            json={"error": message},
+            status=400,
+        )
+
+        with self.assertRaises(RoboflowError) as ctx:
+            self.project.search()
+
+        self.assertEqual(str(ctx.exception), message)
+        self.assertEqual(ctx.exception.status_code, 400)
+
 
 class TestZipUpload(RoboflowTest):
     def _rfapi_mocks(self, get_status_side_effect=None, get_status_return=None):
         import_target = "roboflow.core.workspace.rfapi"
         init_mock = patch(
             f"{import_target}.init_zip_upload",
-            return_value={"signedUrl": "https://signed.example/upload", "taskId": "task-123"},
+            return_value={
+                "signedUrl": "https://signed.example/upload",
+                "taskId": "task-123",
+                "requiredHeaders": {"x-ms-blob-type": "BlockBlob"},
+            },
         )
         put_mock = patch(f"{import_target}.upload_zip_to_signed_url", return_value=None)
         if get_status_side_effect is not None:
@@ -983,6 +1219,7 @@ class TestZipUpload(RoboflowTest):
             put_args, _ = started["put"].call_args
             self.assertEqual(put_args[0], "https://signed.example/upload")
             self.assertEqual(put_args[1], zip_path)
+            self.assertEqual(put_args[2], {"x-ms-blob-type": "BlockBlob"})
         finally:
             for m in list(mocks.values()) + [zip_dir_mock]:
                 m.stop()
@@ -1218,3 +1455,70 @@ class TestZipUpload(RoboflowTest):
 
             if _os.path.exists(zip_path):
                 _os.unlink(zip_path)
+
+
+class TestPerImageAnnotationOverwrite(RoboflowTest):
+    """upload_dataset on a directory (per-image flow) forwards annotation_overwrite to the annotate POST."""
+
+    def _upload(self, image, annotate_status=200, annotate_json=None, **kwargs):
+        import re
+
+        dataset = {
+            "location": "/test/location/",
+            "images": [
+                {
+                    "file": "img.jpg",
+                    "split": "train",
+                    "annotationfile": {"name": "annotation.coco.json", "rawText": "{}"},
+                }
+            ],
+        }
+        responses.add(
+            responses.POST,
+            re.compile(rf"{API_URL}/dataset/{PROJECT_NAME}/annotate/img-id\?.*"),
+            json=annotate_json or {"success": True},
+            status=annotate_status,
+        )
+        with (
+            patch("roboflow.util.folderparser.parsefolder", return_value=dataset),
+            patch("roboflow.core.project.Project.upload_image", return_value=(image, 0.1, 0)),
+            patch("roboflow.core.workspace.Workspace._get_or_create_project", return_value=(self.project, False)),
+            patch("builtins.print") as mock_print,
+        ):
+            self.workspace.upload_dataset(dataset_path="/test/dataset", project_name=PROJECT_NAME, **kwargs)
+        annotate_calls = [c for c in responses.calls if "/annotate/" in c.request.url]
+        logs = " ".join(str(c.args[0]) for c in mock_print.call_args_list if c.args)
+        return annotate_calls, logs
+
+    @responses.activate
+    def test_fresh_image_annotates_without_overwrite(self):
+        calls, logs = self._upload({"id": "img-id", "success": True})
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("overwrite=true", calls[0].request.url)
+        self.assertIn("annotations = OK", logs)
+
+    @responses.activate
+    def test_duplicate_without_overwrite_keeps_existing_annotations(self):
+        calls, logs = self._upload(
+            {"id": "img-id", "duplicate": True},
+            annotate_status=409,
+            annotate_json={"error": {"message": "Image was already annotated. To overwrite, pass overwrite=true."}},
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("overwrite=true", calls[0].request.url)
+        self.assertIn(
+            "annotations = kept existing (pass --annotation-overwrite / annotation_overwrite=True to replace)", logs
+        )
+
+    @responses.activate
+    def test_duplicate_with_overwrite_true_sends_overwrite(self):
+        calls, _ = self._upload({"id": "img-id", "duplicate": True}, annotation_overwrite=True)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("overwrite=true", calls[0].request.url)
+
+    @responses.activate
+    def test_classification_defaults_to_overwrite(self):
+        self.project.type = "classification"
+        calls, _ = self._upload({"id": "img-id", "duplicate": True})
+        self.assertEqual(len(calls), 1)
+        self.assertIn("overwrite=true", calls[0].request.url)

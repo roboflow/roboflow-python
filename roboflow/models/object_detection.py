@@ -6,12 +6,12 @@ import os
 import random
 import urllib
 
-import requests
 from PIL import Image
 
 from roboflow.config import OBJECT_DETECTION_MODEL, OBJECT_DETECTION_URL
 from roboflow.models.inference import InferenceModel
-from roboflow.util.image_utils import check_image_url
+from roboflow.util import http
+from roboflow.util.image_utils import check_image_url, open_local_prediction_image
 from roboflow.util.prediction import PredictionGroup
 from roboflow.util.versions import print_warn_for_wrong_dependencies_versions
 
@@ -173,7 +173,7 @@ class ObjectDetectionModel(InferenceModel):
             self.__exception_check(image_path_check=image_path)
 
         original_dimensions = None
-        should_resize = False
+        resized = False
         # If image is local image
         if not hosted:
             import cv2
@@ -184,7 +184,8 @@ class ObjectDetectionModel(InferenceModel):
             )
 
             if isinstance(image_path, str):
-                image = Image.open(image_path).convert("RGB")
+                with open_local_prediction_image(image_path) as source:
+                    image = source.convert("RGB")
                 dimensions = image.size
                 original_dimensions = copy.deepcopy(dimensions)
 
@@ -200,7 +201,7 @@ class ObjectDetectionModel(InferenceModel):
                                 int(self.preprocessing["resize"]["height"]),
                             )
                         )
-                        dimensions = image.size
+                        resized = True
 
                 # Create buffer
                 buffered = io.BytesIO()
@@ -209,7 +210,7 @@ class ObjectDetectionModel(InferenceModel):
                 img_str = base64.b64encode(buffered.getvalue())
                 img_str = img_str.decode("ascii")
                 # Post to API and return response
-                resp = requests.post(
+                resp = http.post(
                     self.api_url,
                     data=img_str,
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -222,18 +223,20 @@ class ObjectDetectionModel(InferenceModel):
             elif isinstance(image_path, np.ndarray):
                 # Performing inference on a OpenCV2 frame
                 retval, buffer = cv2.imencode(".jpg", image_path)
-                # Currently cv2.imencode does not properly return shape
-                dimensions = buffer.shape
+                if image_path.ndim >= 2:
+                    height, width = image_path.shape[:2]
+                else:
+                    # OpenCV versions encode a 1D array as either a row or a column.
+                    with Image.open(io.BytesIO(buffer)) as encoded:
+                        width, height = encoded.size
+                image_dims = {"width": str(width), "height": str(height)}
                 img_str = base64.b64encode(buffer)  # type: ignore[arg-type]
                 img_str = img_str.decode("ascii")
-                resp = requests.post(
+                resp = http.post(
                     self.api_url,
                     data=img_str,
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                 )
-                # Replace with dimensions variable once
-                # cv2.imencode shape solution is found
-                image_dims = {"width": "0", "height": "0"}
             else:
                 raise ValueError("image_path must be a string or a numpy array.")
         else:
@@ -241,14 +244,14 @@ class ObjectDetectionModel(InferenceModel):
             self.api_url += "&image=" + urllib.parse.quote_plus(image_path)
             image_dims = {"width": "0", "height": "0"}
             # POST to the API
-            resp = requests.post(self.api_url)
+            resp = http.post(self.api_url)
 
         resp.raise_for_status()
         # Return a prediction group if JSON data
         if self.format == "json":
             resp_json = resp.json()
 
-            if should_resize and original_dimensions is not None:
+            if resized and original_dimensions is not None:
                 new_preds = []
                 for p in resp_json["predictions"]:
                     p["x"] = int(p["x"] * (int(original_dimensions[0]) / int(self.preprocessing["resize"]["width"])))
@@ -270,6 +273,7 @@ class ObjectDetectionModel(InferenceModel):
                 prediction_type=OBJECT_DETECTION_MODEL,
                 image_dims=image_dims,
                 colors=self.colors,
+                numpy_image_is_bgr=True,
             )
         # Returns base64 encoded Data
         elif self.format == "image":
@@ -404,7 +408,7 @@ class ObjectDetectionModel(InferenceModel):
                 img_str = img_str.decode("ascii")
 
                 # post frame to the Roboflow API
-                r = requests.post(
+                r = http.post(
                     self.api_url,
                     data=img_str,
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
