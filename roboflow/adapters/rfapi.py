@@ -935,17 +935,18 @@ def annotate_video_segments(
 def _save_annotation_url(
     api_key, project_url, name, image_id, job_name, is_prediction, overwrite=False, add_to_dataset=None
 ):
-    url = f"{API_URL}/dataset/{project_url}/annotate/{image_id}?api_key={api_key}&name={name}"
+    params = [("api_key", api_key), ("name", name)]
     if job_name:
-        url += f"&jobName={job_name}"
+        params.append(("jobName", job_name))
     if is_prediction:
-        url += "&prediction=true"
+        params.append(("prediction", "true"))
     if overwrite:
-        url += "&overwrite=true"
+        params.append(("overwrite", "true"))
     # Omitted means "whatever the API does by default", which today is to add the image.
     if add_to_dataset is not None:
-        url += f"&addToDataset={'true' if add_to_dataset else 'false'}"
-    return url
+        params.append(("addToDataset", "true" if add_to_dataset else "false"))
+    querystring = urllib.parse.urlencode(params)
+    return f"{API_URL}/dataset/{project_url}/annotate/{image_id}?{querystring}"
 
 
 def _upload_url(api_key, project_url, **kwargs):
