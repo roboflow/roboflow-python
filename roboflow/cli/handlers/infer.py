@@ -93,6 +93,7 @@ def _infer(args):  # noqa: ANN001
         "object-detection",
         "instance-segmentation",
         "semantic-segmentation",
+        "keypoint-detection",
     ]:
         kwargs["confidence"] = int(args.confidence * 100)
     if args.overlap is not None and project_type == "object-detection":
