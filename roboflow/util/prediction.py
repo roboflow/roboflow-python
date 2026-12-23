@@ -119,6 +119,35 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
         axes.imshow(mask, alpha=alpha, extent=extent, interpolation="nearest")
 
 
+def _load_prediction_image(image_path, numpy_image_is_bgr):
+    """Load a writable BGR image for annotation without modifying the source frame."""
+    import cv2
+    import numpy as np
+
+    if isinstance(image_path, np.ndarray):
+        frame = image_path
+        if numpy_image_is_bgr:
+            # Legacy object detection encodes OpenCV frames as 8-bit JPEG.
+            if frame.dtype == np.bool_:
+                frame = frame.astype(np.uint8) * 255
+            elif frame.dtype != np.uint8:
+                frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+            if frame.ndim <= 2 or frame.shape[2] == 1:
+                return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+            return frame[..., :3].copy()
+
+        # The shared inference client interprets its arrays with Pillow.
+        rgb = np.asarray(Image.fromarray(frame).convert("RGB"))
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+    if "http://" in image_path or "https://" in image_path:
+        req = urllib.request.urlopen(urllib.request.Request(image_path, headers={"User-Agent": http.USER_AGENT}))
+        arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
+        return cv2.imdecode(arr, cv2.IMREAD_UNCHANGED)
+
+    return load_local_prediction_bgr(image_path)
+
+
 def _write_image(output_path, image):
     """Write an annotated image using OpenCV.
 
@@ -172,21 +201,6 @@ class Prediction:
                 return {**self.json_prediction, "image_path": None}
         return self.json_prediction
 
-    def __load_image(self):
-        import cv2
-        import numpy as np
-
-        if "http://" in self.image_path or "https://" in self.image_path:
-            req = urllib.request.urlopen(
-                urllib.request.Request(self.image_path, headers={"User-Agent": http.USER_AGENT})
-            )
-            arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
-            image = cv2.imdecode(arr, -1)  # 'Load it as it is'
-
-            return image
-
-        return load_local_prediction_bgr(self.image_path)
-
     def plot(self, stroke=1):
         import matplotlib.pyplot as plt
 
@@ -224,7 +238,7 @@ class Prediction:
         import cv2
         import numpy as np
 
-        image = self.__load_image()
+        image = _load_prediction_image(self.image_path, self._numpy_image_is_bgr)
 
         if self["prediction_type"] in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
             # Get different dimensions/coordinates
@@ -386,38 +400,6 @@ class PredictionGroup:
         # Show the plot to the user
         plt.show()
 
-    def __load_image(self):
-        import cv2
-        import numpy as np
-
-        if isinstance(self.base_image_path, np.ndarray):
-            frame = self.base_image_path
-            if self._numpy_image_is_bgr:
-                # Legacy object detection encodes OpenCV frames as 8-bit JPEG.
-                if frame.dtype == np.bool_:
-                    frame = frame.astype(np.uint8) * 255
-                elif frame.dtype != np.uint8:
-                    frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
-                if frame.ndim == 2 or frame.shape[2] == 1:
-                    return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-                return frame[..., :3].copy()
-
-            # The shared inference client interprets its arrays with Pillow.
-            rgb = np.asarray(Image.fromarray(frame).convert("RGB"))
-            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-
-        # Check if it is a hosted image and open image as needed
-        if "http://" in self.base_image_path or "https://" in self.base_image_path:
-            req = urllib.request.urlopen(
-                urllib.request.Request(self.base_image_path, headers={"User-Agent": http.USER_AGENT})
-            )
-            arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
-            image = cv2.imdecode(arr, -1)  # 'Load it as it is'
-            # Return array with image info
-            return image
-        # Return array with image info of local image
-        return load_local_prediction_bgr(self.base_image_path)
-
     def save(self, output_path="predictions.jpg", stroke=2):
         """Save annotations over the source image, leaving input NumPy frames intact.
 
@@ -427,7 +409,7 @@ class PredictionGroup:
         import numpy as np
 
         # Load image based on image path as an array
-        image = self.__load_image()
+        image = _load_prediction_image(self.base_image_path, self._numpy_image_is_bgr)
 
         # Iterate through predictions and add prediction to image
         for prediction in self.predictions:
