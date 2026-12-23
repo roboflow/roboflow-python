@@ -11,7 +11,7 @@ import time
 import zipfile
 from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional, Union
 
-from requests.exceptions import HTTPError
+from requests.exceptions import HTTPError, Timeout
 from tqdm import tqdm
 
 from roboflow.adapters import rfapi, vision_events_api
@@ -1833,10 +1833,24 @@ def _poll_zip_status(
 ) -> dict:
     deadline = time.monotonic() + poll_timeout
     last_progress = None
+    state = None
+
+    def timed_out() -> RoboflowError:
+        return RoboflowError(
+            f"Zip upload polling timed out after {poll_timeout}s "
+            f"(task_id={task_id}, last_status={state}). "
+            f"Call Workspace.upload_dataset(..., wait=False) and poll with "
+            f"rfapi.get_zip_upload_status to check later."
+        )
+
     while True:
         remaining = deadline - time.monotonic()
         request_timeout = max(remaining, 0.001) if poll_timeout > 0 else None
-        status = rfapi.get_zip_upload_status(api_key, workspace_url, task_id, timeout=request_timeout)
+        try:
+            status = rfapi.get_zip_upload_status(api_key, workspace_url, task_id, timeout=request_timeout)
+        except Timeout:
+            # `from None`: the requests error carries the URL, and the API key with it.
+            raise timed_out() from None
         state = status.get("status")
         progress = (status.get("progress") or {}).get("current")
         if progress is not None and progress != last_progress:
@@ -1846,12 +1860,7 @@ def _poll_zip_status(
             return status
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise RoboflowError(
-                f"Zip upload polling timed out after {poll_timeout}s "
-                f"(task_id={task_id}, last_status={state}). "
-                f"Call Workspace.upload_dataset(..., wait=False) and poll with "
-                f"rfapi.get_zip_upload_status to check later."
-            )
+            raise timed_out()
         sleep_for = min(poll_interval, remaining)
         if sleep_for > 0:
             time.sleep(sleep_for)

@@ -1554,3 +1554,22 @@ class TestPerImageAnnotationOverwrite(RoboflowTest):
 
         self.assertEqual(sleeps, [0.5])
         self.assertTrue(all(t is not None and t <= 0.5 for t in timeouts))
+
+    @responses.activate
+    def test_poll_request_timeout_raises_roboflow_error_without_api_key(self):
+        from roboflow.core.workspace import _poll_zip_status
+
+        url = f"{API_URL}/ws/upload/zip/task-1"
+        responses.add(responses.GET, url, json={"status": "running"}, status=200)
+        responses.add(
+            responses.GET,
+            url,
+            body=requests.exceptions.ConnectTimeout(f"Max retries exceeded with url: {url}?api_key=secret-key"),
+        )
+
+        with self.assertRaises(RoboflowError) as ctx:
+            _poll_zip_status("secret-key", "ws", "task-1", poll_interval=0, poll_timeout=60)
+
+        self.assertIn("timed out after 60s (task_id=task-1, last_status=running)", str(ctx.exception))
+        printed = "".join(traceback.format_exception(type(ctx.exception), ctx.exception, ctx.exception.__traceback__))
+        self.assertNotIn("api_key=secret-key", printed)
