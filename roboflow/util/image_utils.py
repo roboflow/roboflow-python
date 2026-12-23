@@ -235,9 +235,9 @@ def _load_yaml_labelmap(file):
 
 def load_labelmap(f):
     if f.lower().endswith(".yaml") or f.lower().endswith(".yml"):
-        with open(f) as file:
+        with open(f, encoding="utf-8") as file:
             return _load_yaml_labelmap(file)
     else:
-        with open(f) as file:
+        with open(f, encoding="utf-8") as file:
             lines = [line for line in file.readlines() if line.strip()]
         return {i: line.strip() for i, line in enumerate(lines)}
