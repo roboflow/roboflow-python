@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 import sys
 import time
 import warnings
@@ -458,9 +459,15 @@ class Version:
 
             link = export_info["export"]["link"]
 
-        self.__download_zip(link, location, model_format)
-        extract_zip(location, desc=f"Extracting Dataset Version Zip to {location} in {model_format}:")
-        self.__reformat_yaml(location, model_format)  # TODO: is roboflow-python a place to be munging yaml files?
+        created_location = not os.path.exists(location)
+        try:
+            self.__download_zip(link, location, model_format)
+            extract_zip(location, desc=f"Extracting Dataset Version Zip to {location} in {model_format}:")
+            self.__reformat_yaml(location, model_format)  # TODO: is roboflow-python a place to be munging yaml files?
+        except Exception:
+            if created_location and os.path.exists(location):
+                shutil.rmtree(location, ignore_errors=True)
+            raise
 
         return Dataset(self.name, self.version, model_format, os.path.abspath(location))
 
@@ -795,23 +802,16 @@ class Version:
             location (str): filepath of the data directory to save the zip file to
             format (str): the format identifier string
         """  # noqa: E501 // docs
-        if not os.path.exists(location):
-            os.makedirs(location)
-
-        def bar_progress(current, total, width=80):
-            progress_message = (
-                f"Downloading Dataset Version Zip in {location} to {format}: "
-                f"{current / total * 100:.0f}% [{current} / {total}] bytes"
-            )
-            sys.stdout.write("\r" + progress_message)
-            sys.stdout.flush()
-
         try:
             response = http.get(link, stream=True)
+            response.raise_for_status()
+
+            if not os.path.exists(location):
+                os.makedirs(location)
 
             # write the zip file to the desired location
-            with open(location + "/roboflow.zip", "wb") as f:
-                total_length = int(response.headers.get("content-length"))  # type: ignore[arg-type]
+            with open(os.path.join(location, "roboflow.zip"), "wb") as f:
+                total_length = int(response.headers.get("content-length") or 0)
                 desc = None if TQDM_DISABLE else f"Downloading Dataset Version Zip in {location} to {format}:"
                 for chunk in tqdm(
                     response.iter_content(chunk_size=1024),
