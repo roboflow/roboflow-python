@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from os.path import abspath, dirname
+from pathlib import Path
 
 from roboflow.util import folderparser
 
@@ -38,6 +39,278 @@ class TestFolderParser(unittest.TestCase):
                 self.assertEqual(result["categories"], categories)
                 self.assertEqual(result["info"], metadata.get("info", {}))
                 self.assertEqual(result["licenses"], metadata.get("licenses", []))
+
+    def test_split_annotations_match_images_in_their_own_directory(self):
+        for filename, annotation, expected in (
+            ("_classes.csv", "filename,cat,dog\nframe.jpg,{flags}\n", "labels"),
+            (
+                "_annotations.csv",
+                "filename,width,height,class,xmin,ymin,xmax,ymax\nframe.jpg,20,20,{label},1,2,3,4\n",
+                "csv",
+            ),
+            (
+                "_annotations.createml.json",
+                '[{{"image":"frame.jpg","annotations":[{{"label":"{label}"}}]}}]',
+                "createml",
+            ),
+            ("_annotations.jsonl", '{{"image":"frame.jpg","suffix":"{label}"}}\n', "jsonl"),
+        ):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                for split, label, flags in (("train", "cat", "1,0"), ("valid", "dog", "0,1")):
+                    directory = root / split
+                    directory.mkdir()
+                    (directory / "frame.jpg").touch()
+                    (directory / filename).write_text(annotation.format(label=label, flags=flags))
+                for image in folderparser.parsefolder(folder)["images"]:
+                    label = {"train": "cat", "valid": "dog"}[image["split"]]
+                    payload = image["annotationfile"]
+                    if expected == "labels":
+                        self.assertEqual(payload["labels"], [label])
+                    elif expected == "csv":
+                        self.assertEqual(payload["rawText"], annotation.format(label=label))
+                    elif expected == "createml":
+                        self.assertEqual(json.loads(payload["rawText"])[0]["annotations"], [{"label": label}])
+                    else:
+                        self.assertEqual(json.loads(payload["rawText"])["suffix"], label)
+
+    def test_partial_split_does_not_borrow_the_other_splits_labels(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split in ("train", "valid"):
+                (root / split / "images").mkdir(parents=True)
+                (root / split / "images" / "frame.jpg").touch()
+            (root / "train" / "_classes.csv").write_text("filename,cat\nframe.jpg,1\n")
+            images = {i["split"]: i for i in folderparser.parsefolder(folder)["images"]}
+            self.assertEqual(images["train"]["annotationfile"]["labels"], ["cat"])
+            self.assertNotIn("annotationfile", images["valid"])
+
+    def test_explicit_paths_and_unique_basename_from_a_separate_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split in ("train", "valid"):
+                (root / split).mkdir()
+                (root / split / "frame.jpg").touch()
+            (root / "valid" / "other.jpg").touch()
+            (root / "annotations").mkdir()
+            (root / "annotations" / "_classes.csv").write_text(
+                "filename,cat,dog\ntrain/frame.jpg,1,0\nvalid\\frame.jpg,0,1\nother.jpg,1,1\n"
+            )
+            images = {i["file"]: i["annotationfile"]["labels"] for i in folderparser.parsefolder(folder)["images"]}
+            self.assertEqual(
+                images, {"/train/frame.jpg": ["cat"], "/valid/frame.jpg": ["dog"], "/valid/other.jpg": ["cat", "dog"]}
+            )
+
+    def test_split_csv_matches_a_unique_image_outside_its_directory(self):
+        for manifest_dir, image_dir in (
+            ("annotations/train", "images/train"),
+            ("train", "images"),
+            ("labels/val", "images/validation"),
+        ):
+            with self.subTest(manifest_dir=manifest_dir), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / manifest_dir).mkdir(parents=True)
+                (root / image_dir).mkdir(parents=True)
+                (root / image_dir / "a.jpg").touch()
+                csv = "filename,width,height,class,xmin,ymin,xmax,ymax\na.jpg,20,20,cat,1,2,3,4\n"
+                (root / manifest_dir / "_annotations.csv").write_text(csv)
+
+                [image] = folderparser.parsefolder(folder)["images"]
+
+                self.assertEqual(image["annotationfile"]["rawText"], csv)
+
+    def test_mirrored_split_directories_do_not_share_rows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split, label in (("train", "cat"), ("valid", "dog")):
+                (root / "images" / split).mkdir(parents=True)
+                (root / "images" / split / "a.jpg").touch()
+                (root / "labels" / split).mkdir(parents=True)
+                (root / "labels" / split / "_classes.csv").write_text(f"filename,{label}\na.jpg,1\n")
+
+            images = folderparser.parsefolder(folder)["images"]
+
+            self.assertEqual(
+                {i["file"]: i["annotationfile"]["labels"] for i in images},
+                {"/images/train/a.jpg": ["cat"], "/images/valid/a.jpg": ["dog"]},
+            )
+
+    def test_ambiguous_basename_in_shared_manifest_is_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split in ("train", "valid"):
+                (root / split).mkdir()
+                (root / split / "frame.jpg").touch()
+            (root / "_classes.csv").write_text("filename,cat\nframe.jpg,1\n")
+            with self.assertRaisesRegex(ValueError, r"frame\.jpg.*_classes\.csv.*/train/frame\.jpg.*/valid/frame\.jpg"):
+                folderparser.parsefolder(folder)
+
+    def test_multiple_manifests_with_equal_priority_are_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            train = Path(folder) / "train"
+            train.mkdir()
+            (train / "a.jpg").touch()
+            (train / "_annotations.csv").write_text(
+                "filename,width,height,class,xmin,ymin,xmax,ymax\na.jpg,20,20,cat,1,2,3,4\n"
+            )
+            (train / "labels.json").write_text('[{"image":"a.jpg","annotations":[{"label":"dog"}]}]')
+
+            with self.assertRaisesRegex(ValueError, r"Ambiguous annotations for /train/a.jpg"):
+                folderparser.parsefolder(folder)
+
+    def test_split_names_in_csv_filenames_do_not_disambiguate_images(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "labels").mkdir()
+            for split in ("train", "valid"):
+                (root / "images" / split).mkdir(parents=True)
+                (root / "images" / split / "a.jpg").touch()
+                (root / "labels" / f"{split}.csv").write_text(
+                    "filename,width,height,class,xmin,ymin,xmax,ymax\na.jpg,20,20,cat,1,2,3,4\n"
+                )
+
+            with self.assertRaisesRegex(ValueError, "Ambiguous image"):
+                folderparser.parsefolder(folder)
+
+    def test_missing_file_in_split_does_not_match_another_split(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "train" / "annotations").mkdir(parents=True)
+            (root / "valid").mkdir()
+            (root / "valid" / "frame.jpg").touch()
+            manifest = root / "train" / "annotations" / "_classes.csv"
+            for reference in ("frame.jpg", "./valid/frame.jpg"):
+                with self.subTest(reference=reference):
+                    manifest.write_text(f"filename,cat\n{reference},1\n")
+                    [image] = folderparser.parsefolder(folder)["images"]
+                    self.assertNotIn("annotationfile", image)
+                    [image] = folderparser.parsefolder(folder, is_classification=True)["images"]
+                    self.assertNotIn("annotationfile", image)
+
+    def test_explicit_coco_path_precedes_unscoped_csv_basename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "train").mkdir()
+            (root / "train" / "frame.jpg").touch()
+            coco = {
+                "info": {},
+                "licenses": [],
+                "categories": [],
+                "annotations": [],
+                "images": [{"id": 1, "file_name": "train/frame.jpg"}],
+            }
+            (root / "dataset.coco.json").write_text(json.dumps(coco))
+            for directory, reference in ((root, "frame.jpg"), (root / "train", "frame.jpg"), (root, "train/frame.jpg")):
+                with self.subTest(directory=directory.name, reference=reference):
+                    csv_file = directory / "_classes.csv"
+                    csv_file.write_text(f"filename,cat\n{reference},1\n")
+                    [image] = folderparser.parsefolder(folder)["images"]
+                    self.assertEqual(json.loads(image["annotationfile"]["rawText"])["images"], coco["images"])
+                    csv_file.unlink()
+
+    def test_exact_coco_paths_take_priority_over_an_ambiguous_csv_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            images = [{"id": 1, "file_name": "train/frame.jpg"}, {"id": 2, "file_name": "valid/frame.jpg"}]
+            for image in images:
+                file = root / image["file_name"]
+                file.parent.mkdir()
+                file.touch()
+            (root / "_classes.csv").write_text("filename,cat\nframe.jpg,1\n")
+            manifest = root / "dataset.coco.json"
+            coco = {"images": images, "annotations": [], "categories": []}
+            manifest.write_text(json.dumps(coco))
+
+            parsed = folderparser.parsefolder(folder)["images"]
+            self.assertEqual(len(parsed), 2)
+            for item in parsed:
+                [record] = json.loads(item["annotationfile"]["rawText"])["images"]
+                self.assertEqual(record["file_name"], item["file"].lstrip("/"))
+
+            # An uncovered split must not inherit a label from the ambiguous row.
+            manifest.write_text(json.dumps({**coco, "images": images[:1]}))
+            with self.assertRaisesRegex(ValueError, "Ambiguous image"):
+                folderparser.parsefolder(folder)
+
+    def test_jsonl_keeps_rows_in_order_for_equivalent_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "frame.jpg").touch()
+            rows = [{"image": "frame.jpg", "suffix": "first"}, {"image": "./frame.jpg", "suffix": "second"}]
+            metadata = {"image": 123, "status": "verified"}
+            (root / "annotations.jsonl").write_text("\n".join(json.dumps(row) for row in [*rows, metadata]))
+            [image] = folderparser.parsefolder(folder)["images"]
+            self.assertEqual([json.loads(line) for line in image["annotationfile"]["rawText"].splitlines()], rows)
+
+    def test_mixed_manifests_preserve_filename_lookup_at_the_dataset_root(self):
+        for coco_name, csv_ref, expected in (
+            ("frame.jpg", "frame.jpg", "annotation.csv"),
+            ("asset/frame.jpg", "./frame.jpg", "annotation.csv"),
+            ("frame.jpg", "./frame.jpg", "annotation.coco.json"),
+        ):
+            with self.subTest(coco_name=coco_name, reference=csv_ref), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "frame.jpg").touch()
+                (root / "annotations").mkdir()
+                csv_path = root / "annotations" / "boxes.csv" if csv_ref == "frame.jpg" else root / "B.csv"
+                csv_path.write_text(f"filename,width,height,class,xmin,ymin,xmax,ymax\n{csv_ref},20,20,cat,1,2,3,4\n")
+                coco = {
+                    "info": {},
+                    "licenses": [],
+                    "categories": [],
+                    "annotations": [],
+                    "images": [{"id": 1, "file_name": coco_name}],
+                }
+                (root / ("z.json" if csv_ref == "frame.jpg" else "A.json")).write_text(json.dumps(coco))
+                [image] = folderparser.parsefolder(folder)["images"]
+                self.assertEqual(image["annotationfile"]["name"], expected)
+
+    def test_root_coco_alias_does_not_promote_a_distant_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.jpg").touch()
+            (root / "_classes.csv").write_text("filename,cat\na.jpg,1\n")
+            (root / "annotations").mkdir()
+            (root / "annotations" / "_classes.csv").write_text("filename,dog\na.jpg,1\n")
+            coco = {"images": [{"id": 1, "file_name": "a.jpg"}], "annotations": [], "categories": []}
+            (root / "z.json").write_text(json.dumps(coco))
+            [image] = folderparser.parsefolder(folder, is_classification=True)["images"]
+            self.assertEqual(image["annotationfile"]["labels"], ["cat"])
+
+    def test_partial_shared_csv_does_not_turn_split_names_into_classes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split in ("train", "valid"):
+                (root / split).mkdir()
+                (root / split / "a.jpg").touch()
+            (root / "annotations").mkdir()
+            (root / "annotations" / "_classes.csv").write_text("filename,cat\ntrain/a.jpg,1\n")
+            images = {i["split"]: i for i in folderparser.parsefolder(folder, is_classification=True)["images"]}
+            self.assertEqual(images["train"]["annotationfile"]["labels"], ["cat"])
+            self.assertNotIn("annotationfile", images["valid"])
+
+    def test_unrelated_class_manifest_does_not_hide_a_folder_class(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "training").mkdir()
+            (root / "training" / "a.jpg").touch()
+            (root / "dog").mkdir()
+            (root / "dog" / "b.jpg").touch()
+            (root / "dog" / "_classes.csv").write_text("filename,dog\nb.jpg,1\n")
+            images = folderparser.parsefolder(folder, is_classification=True)["images"]
+            by_name = {image["name"]: image["annotationfile"] for image in images}
+            self.assertEqual(by_name["a.jpg"]["classification_label"], "training")
+            self.assertEqual(by_name["b.jpg"]["labels"], ["dog"])
+
+    def test_multilabel_manifest_preserves_a_folder_class_inside_a_split(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "train" / "training").mkdir(parents=True)
+            (root / "train" / "training" / "other.jpg").touch()
+            (root / "valid").mkdir()
+            (root / "valid" / "_classes.csv").write_text("filename,cat\nmissing.jpg,1\n")
+            [image] = folderparser.parsefolder(folder, is_classification=True)["images"]
+            self.assertEqual(image["annotationfile"]["classification_label"], "training")
 
     def test_parse_chess(self):
         chessfolder = f"{thisdir}/../datasets/chess"

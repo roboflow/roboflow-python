@@ -81,6 +81,7 @@ class Version:
         """
         Initialize a Version object.
         """
+        self.colors = colors
         if api_key:
             self.__api_key = api_key
             self.name = name
@@ -96,9 +97,6 @@ class Version:
             self.workspace = workspace
             self.project = project
             self.public = public
-            self.colors = {} if colors is None else colors
-
-            self.colors = colors
             if "exports" in version_dict.keys():
                 self.exports = version_dict["exports"]
             else:
@@ -145,7 +143,9 @@ class Version:
             elif self.type == TYPE_SEMANTIC_SEGMENTATION:
                 self.model = SemanticSegmentationModel(self.__api_key, self.id)
             elif self.type == TYPE_KEYPOINT_DETECTION:
-                self.model = KeypointDetectionModel(self.__api_key, self.id, version=version_without_workspace)
+                self.model = KeypointDetectionModel(
+                    self.__api_key, self.id, version=version_without_workspace, colors=self.colors
+                )
             elif self.type == TYPE_TEXT_IMAGE_PAIRS:
                 self.model = VLMModel(
                     self.__api_key,
@@ -203,7 +203,9 @@ class Version:
         from roboflow.core.training import Training
 
         raw = rfapi.list_trainings_for_version(self.__api_key, self.workspace, self.project, self.version)
-        return [Training(self.__api_key, self.workspace, self.project, self.version, t) for t in raw]
+        return [
+            Training(self.__api_key, self.workspace, self.project, self.version, t, colors=self.colors) for t in raw
+        ]
 
     def models(self):
         """All trained models for this version — the union across its trainings.
@@ -362,7 +364,7 @@ class Version:
             else:
                 break
 
-        training = Training(self.__api_key, workspace, project, self.version, raw)
+        training = Training(self.__api_key, workspace, project, self.version, raw, colors=self.colors)
         if oriented and (not isinstance(training.training_id, str) or not training.training_id.strip()):
             raise rfapi.RoboflowError(f"The API did not return a training ID for version {self.version}.")
         return training
@@ -696,7 +698,7 @@ class Version:
             elif self.type == TYPE_SEMANTIC_SEGMENTATION:
                 self.model = SemanticSegmentationModel(self.__api_key, self.id)
             elif self.type == TYPE_KEYPOINT_DETECTION:
-                self.model = KeypointDetectionModel(self.__api_key, self.id, version=self.version)
+                self.model = KeypointDetectionModel(self.__api_key, self.id, version=self.version, colors=self.colors)
             else:
                 raise ValueError(f"Unsupported model type: {self.type}")
 

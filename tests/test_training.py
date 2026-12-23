@@ -1,7 +1,12 @@
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
+
+import requests
+import responses
 
 from roboflow.config import (
     CLASSIFICATION_MODEL,
@@ -16,9 +21,80 @@ from roboflow.models.instance_segmentation import InstanceSegmentationModel
 from roboflow.models.keypoint_detection import KeypointDetectionModel
 from roboflow.models.object_detection import ObjectDetectionModel
 from roboflow.models.semantic_segmentation import SemanticSegmentationModel
+from roboflow.util.prediction import PredictionGroup
 
 
 class TestTrainedModelPredict(unittest.TestCase):
+    @responses.activate
+    def test_image_format_returns_server_jpeg(self):
+        import numpy as np
+
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+
+        for source, content_type in (
+            ("tests/images/rabbit.JPG", "image/jpeg"),
+            (np.zeros((8, 12, 3), dtype=np.uint8), "Image/JPEG; charset=binary"),
+        ):
+            with self.subTest(content_type=content_type):
+                responses.add(responses.POST, endpoint, body=jpeg, content_type=content_type)
+                result = model.predict(source, format="image")
+
+                self.assertEqual(result, jpeg)
+                query = parse_qs(urlsplit(responses.calls[-1].request.url).query)
+                self.assertEqual(query["format"], ["image"])
+
+        self.assertEqual(len(responses.calls), 2)
+
+    @responses.activate
+    def test_hosted_image_format_handles_jpeg_and_json_dimensions(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        source = "https://example.com/input.jpg"
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        responses.add(responses.HEAD, source)
+        responses.add(responses.POST, endpoint, body=jpeg, content_type="image/jpeg")
+        responses.add(responses.POST, endpoint, json={"predictions": [], "image": {"width": 640, "height": 480}})
+
+        self.assertEqual(model.predict(source, hosted=True, format="image"), jpeg)
+        group = model.predict(source, hosted=True, format="image")
+        self.assertEqual(group.image_dims, {"width": "640", "height": "480"})
+
+    @responses.activate
+    def test_json_responses_still_return_prediction_groups(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        responses.add(responses.POST, endpoint, json={"predictions": []})
+
+        for options in ({}, {"format": "image"}):
+            with self.subTest(options=options):
+                result = model.predict("tests/images/rabbit.JPG", **options)
+
+                self.assertIsInstance(result, PredictionGroup)
+                self.assertEqual(result.json()["predictions"], [])
+
+    @responses.activate
+    def test_unrequested_jpeg_does_not_change_default_return_type(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        jpeg = Path("tests/images/predictions.jpg").read_bytes()
+        responses.add(responses.POST, endpoint, body=jpeg, content_type="image/jpeg")
+
+        with self.assertRaises(ValueError):
+            model.predict("tests/images/rabbit.JPG")
+
+    @responses.activate
+    def test_image_response_still_raises_for_http_errors(self):
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        endpoint = "https://serverless.roboflow.com/ws/model-slug"
+        responses.add(responses.POST, endpoint, status=503, content_type="image/jpeg")
+
+        with self.assertRaises(requests.HTTPError) as error:
+            model.predict("tests/images/rabbit.JPG", format="image")
+
+        self.assertEqual(error.exception.response.status_code, 503)
+
     def test_predict_routes_through_shared_inference_model_with_task_prediction_type(self):
         cases = [
             ("yolov11", OBJECT_DETECTION_MODEL, "https://serverless.roboflow.com/ws/model-slug"),
@@ -45,6 +121,62 @@ class TestTrainedModelPredict(unittest.TestCase):
                 self.assertEqual(predict.call_args.kwargs["confidence"], 17)
                 self.assertEqual(predict.call_args.kwargs["overlap"], 9)
                 self.assertEqual(predict.call_args.kwargs["format"], "json")
+
+    def assert_uploaded_jpeg(self, source, mode, colors):
+        import numpy as np
+        from PIL import Image
+
+        model = TrainedModel("key", "ws", "proj", "ws/model-slug", model_type="yolov11")
+        with patch("roboflow.models.inference.http.post") as post:
+            post.return_value.json.return_value = {"predictions": []}
+            group = model.predict(source)
+
+        post.assert_called_once()
+        name, content, media_type = post.call_args.kwargs["data"].fields["file"]
+        self.assertEqual((name, media_type), ("imageToUpload", "image/jpeg"))
+        with Image.open(BytesIO(content)) as uploaded:
+            self.assertEqual((uploaded.format, uploaded.mode, uploaded.size), ("JPEG", mode, (32, 16)))
+            for x, color in zip((3, 27), colors, strict=True):
+                np.testing.assert_allclose(uploaded.getpixel((x, 8)), color, atol=2)
+        self.assertEqual(group.image_dims, {"width": "32", "height": "16"})
+
+    def test_predict_uploads_rgba_file_and_array(self):
+        import numpy as np
+        from PIL import Image
+
+        left, right = (199, 45, 17), (21, 81, 219)
+        rgba = Image.new("RGBA", (32, 16), (*left, 0))
+        rgba.paste((*right, 128), (16, 0, 32, 16))
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = Path(directory) / "input.png"
+            rgba.save(image_path)
+            for source in (str(image_path), np.asarray(rgba)):
+                with self.subTest(source=type(source).__name__):
+                    self.assert_uploaded_jpeg(source, "RGB", (left, right))
+
+    def test_predict_resolves_transparent_palette_and_grayscale_alpha(self):
+        from PIL import Image
+
+        palette = Image.new("P", (32, 16), 1)
+        palette.putpalette([0, 0, 0, 19, 162, 231])
+        palette.info["transparency"] = bytes([255, 0])
+        cases = [(palette, (19, 162, 231)), (Image.new("LA", (32, 16), (71, 0)), (71, 71, 71))]
+        with tempfile.TemporaryDirectory() as directory:
+            for image, color in cases:
+                with self.subTest(mode=image.mode):
+                    image_path = Path(directory) / "input.png"
+                    image.save(image_path)
+                    self.assert_uploaded_jpeg(str(image_path), "RGB", (color, color))
+
+    def test_predict_preserves_existing_jpeg_modes(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            for mode, color in (("L", 81), ("CMYK", (50, 80, 110, 130))):
+                with self.subTest(mode=mode):
+                    image_path = Path(directory) / "input.jpg"
+                    Image.new(mode, (32, 16), color).save(image_path)
+                    self.assert_uploaded_jpeg(str(image_path), mode, (color, color))
 
 
 class TestTrainedModelVideo(unittest.TestCase):
@@ -181,3 +313,32 @@ class TestTrainingTrash(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVideoModelVersionPreservation(unittest.TestCase):
+    @responses.activate
+    def test_classification_and_keypoint_video_infer_include_parsed_version(self):
+        import json
+        from urllib.parse import urljoin
+
+        from roboflow.config import API_URL
+        from roboflow.models.classification import ClassificationModel
+        from roboflow.models.keypoint_detection import KeypointDetectionModel
+
+        responses.add(
+            responses.POST,
+            urljoin(API_URL, "/videoinfer/"),
+            json={"job_id": "job-123"},
+            status=200,
+        )
+
+        cls_model = ClassificationModel("test-key", "ws/proj/7")
+        kp_model = KeypointDetectionModel("test-key", "ws/proj/7")
+
+        cls_model.predict_video("https://example.com/clip.mp4")
+        kp_model.predict_video("https://example.com/clip.mp4")
+
+        cls_payload = json.loads(responses.calls[0].request.body)
+        kp_payload = json.loads(responses.calls[1].request.body)
+        self.assertEqual(cls_payload["models"][0]["model_version"], "7")
+        self.assertEqual(kp_payload["models"][0]["model_version"], "7")
