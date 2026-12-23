@@ -406,6 +406,7 @@ class InferenceModel:
         pt_weights_url = r.json()["weightsUrl"]
 
         response = http.get(pt_weights_url, stream=True)
+        response.raise_for_status()
 
         # write the zip file to the desired location
         with open(location + "/weights.pt", "wb") as f:
