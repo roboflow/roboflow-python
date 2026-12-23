@@ -313,3 +313,32 @@ class TestTrainingTrash(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVideoModelVersionPreservation(unittest.TestCase):
+    @responses.activate
+    def test_classification_and_keypoint_video_infer_include_parsed_version(self):
+        import json
+        from urllib.parse import urljoin
+
+        from roboflow.config import API_URL
+        from roboflow.models.classification import ClassificationModel
+        from roboflow.models.keypoint_detection import KeypointDetectionModel
+
+        responses.add(
+            responses.POST,
+            urljoin(API_URL, "/videoinfer/"),
+            json={"job_id": "job-123"},
+            status=200,
+        )
+
+        cls_model = ClassificationModel("test-key", "ws/proj/7")
+        kp_model = KeypointDetectionModel("test-key", "ws/proj/7")
+
+        cls_model.predict_video("https://example.com/clip.mp4")
+        kp_model.predict_video("https://example.com/clip.mp4")
+
+        cls_payload = json.loads(responses.calls[0].request.body)
+        kp_payload = json.loads(responses.calls[1].request.body)
+        self.assertEqual(cls_payload["models"][0]["model_version"], "7")
+        self.assertEqual(kp_payload["models"][0]["model_version"], "7")
