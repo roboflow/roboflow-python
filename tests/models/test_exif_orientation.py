@@ -2,6 +2,7 @@ import base64
 import io
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -55,18 +56,19 @@ class TestLocalPredictionOrientation(unittest.TestCase):
         samples = [pixels[y, x] for y in (h // 4, 3 * h // 4) for x in (w // 4, 3 * w // 4)]
         np.testing.assert_allclose(samples, [self.colors[i] for i in self.orientations[orientation]], atol=8)
 
-    def test_local_camera_jpeg_uses_one_coordinate_system_for_upload_plot_and_save(self):
+    def test_local_images_use_one_coordinate_system_for_upload_plot_and_save(self):
         import cv2
         import matplotlib.pyplot as plt
         import numpy as np
 
         model = TrainedModel("test", "ws", "project", "ws/model", model_type="rfdetr-base")
         with tempfile.TemporaryDirectory() as tmp:
-            photo = str(Path(tmp) / "camera.jpg")
             output = str(Path(tmp) / "prediction.png")
-            cases = [(orientation, False) for orientation in self.orientations] + [(6, True)]
-            for orientation, wide_tag in cases:
-                with self.subTest(orientation=orientation, wide_tag=wide_tag):
+            cases = [(ext, o, False) for ext in ("jpg", "png", "webp") for o in self.orientations]
+            cases.append(("jpg", 6, True))
+            for ext, orientation, wide_tag in cases:
+                with self.subTest(ext=ext, orientation=orientation, wide_tag=wide_tag):
+                    photo = str(Path(tmp) / f"camera.{ext}")
                     self.make_photo(photo, orientation, wide_tag)
                     width, height = (60, 100) if orientation >= 5 else (100, 60)
                     box = {"x": 12, "y": height - 10, "width": 8, "height": 8, "confidence": 0.9, "class": "item"}
@@ -98,10 +100,10 @@ class TestLocalPredictionOrientation(unittest.TestCase):
             KeypointDetectionModel("test", "ws/project/1"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            photo = str(Path(tmp) / "camera.jpg")
-            self.make_photo(photo, 6)
-            for model in models:
-                with self.subTest(model=type(model).__name__):
+            for model, ext in product(models, ("jpg", "png", "webp")):
+                with self.subTest(model=type(model).__name__, ext=ext):
+                    photo = str(Path(tmp) / f"camera.{ext}")
+                    self.make_photo(photo, 6)
                     response = Mock(status_code=200)
                     response.json.return_value = {"predictions": [], "top": "item", "confidence": 0.9}
                     with patch("roboflow.util.http.post", return_value=response) as post:
@@ -178,6 +180,27 @@ class TestLocalPredictionOrientation(unittest.TestCase):
                 workspace.two_stage_ocr(photo, "project", 1)
             with Image.open(io.BytesIO(base64.b64decode(post.call_args.kwargs["data"]))) as uploaded:
                 self.assertEqual(ocr.call_args.args[0].getpixel((4, 4)), uploaded.getpixel((15, 25)))
+
+    def test_png_orientation_after_pixel_data(self):
+        from roboflow.util.image_utils import load_local_prediction_bgr, open_local_prediction_image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "late.png"
+            for animated in (False, True):
+                self.make_photo(photo, 6)
+                if animated:
+                    with Image.open(photo) as source:
+                        frame = source.copy()
+                    other = Image.new("RGB", frame.size)
+                    frame.save(photo, save_all=True, append_images=[other], exif=frame.info["exif"])
+                data = photo.read_bytes()
+                # Move the intact eXIf chunk immediately before IEND.
+                start = data.index(b"eXIf") - 4
+                end = start + 12 + int.from_bytes(data[start : start + 4], "big")
+                photo.write_bytes(data[:start] + data[end:-12] + data[start:end] + data[-12:])
+                with open_local_prediction_image(str(photo)) as image:
+                    self.assert_quadrants(image, 6)
+                self.assert_quadrants(load_local_prediction_bgr(str(photo))[:, :, ::-1], 6)
 
     def test_saving_a_png_keeps_the_opencv_decoder(self):
         from roboflow.util.prediction import PredictionGroup
