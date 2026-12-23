@@ -20,6 +20,7 @@ from roboflow.config import API_URL, APP_URL, DEMO_KEYS
 from roboflow.util import http
 
 if TYPE_CHECKING:
+    from roboflow.core.custom_blocks import CustomBlocks
     from roboflow.core.device import Device
     from roboflow.core.model_eval import ModelEval
     from roboflow.core.workflow_evals import WorkflowEvals
@@ -1693,6 +1694,12 @@ class Workspace:
 
         info = rfapi.get_model_eval(self.__api_key, self.url, eval_id)
         return ModelEval(self.__api_key, self.url, info.get("id", eval_id), info=info)
+
+    def custom_blocks(self) -> "CustomBlocks":
+        """Manage versioned Python blocks, saved tests and Workflow pins in this workspace."""
+        from roboflow.core.custom_blocks import CustomBlocks
+
+        return CustomBlocks(self.__api_key, self.url)
 
     def workflow_evals(self) -> "WorkflowEvals":
         """Return a client for this workspace's Workflow Evals.

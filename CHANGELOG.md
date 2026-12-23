@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `Workspace.custom_blocks()` and `roboflow custom-block` manage Python drafts, tests, Serverless checks, publications and Workflow upgrade previews.
+
 - Auto Label with a saved Workflow:
   `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
   and `roboflow autolabel start --model-type workflow --workflow-output

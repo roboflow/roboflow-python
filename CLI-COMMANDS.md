@@ -529,6 +529,21 @@ roboflow eval compare --project my-project --version 3 --frontier-metric mAP5095
 Reads existing evaluations; does not start new ones. Requires `model-eval:read`
 and workspace Model Evaluation access.
 
+### Custom Blocks
+
+Use a workspace-wide credential. A workspace API key owns its private drafts.
+Review the check report before publishing. Running tests executes Python on Serverless.
+
+```bash
+roboflow custom-block list --json
+roboflow custom-block get "$BLOCK_ID" --block-version 1 --json
+roboflow custom-block run-tests "$BLOCK_ID" --body '{"version":1,"draftId":null}' --json
+roboflow custom-block check "$BLOCK_ID" --body @draft-target.json --json
+roboflow custom-block preview-video "$BLOCK_ID" --body @clip.json --json
+```
+
+See the [Custom Block library](https://docs.roboflow.com/workflows/build/custom-block-library) for request fields and version upgrades.
+
 ### Evaluate Workflows (Workflow Evals)
 
 ```bash
