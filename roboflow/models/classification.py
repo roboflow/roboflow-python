@@ -108,13 +108,15 @@ class ClassificationModel(InferenceModel):
             self.api_url += "&image=" + urllib.parse.quote_plus(image_path)
             # POST to the API
             resp = http.post(self.api_url)
-            img_dims = {"width": "0", "height": "0"}
 
         if resp.status_code != 200:
             raise Exception(resp.text)
 
+        result = resp.json()
+        if hosted:
+            img_dims = self._hosted_image_dimensions(result)
         return PredictionGroup.create_prediction_group(
-            resp.json(),
+            result,
             image_dims=img_dims,
             image_path=image_path,
             prediction_type=CLASSIFICATION_MODEL,
