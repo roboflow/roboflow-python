@@ -718,7 +718,11 @@ class Workspace:
         try:
             existing_project = self.project(project_id)
             return existing_project, False
-        except RoboflowError:
+        except RoboflowError as e:
+            # A rate limit or server error doesn't mean the project is missing.
+            # Creating one here would send the upload to the wrong project.
+            if e.status_code is not None and (e.status_code == 429 or e.status_code >= 500):
+                raise
             return (
                 self.create_project(
                     project_name=project_id,
