@@ -52,6 +52,10 @@ class TestPredictionPlot(unittest.TestCase):
                 group = self.predict(model, frame)
                 self.assert_plot(group, rgb, boxes)
                 self.assert_plot(group[1], rgb, boxes[1:])
+                rebuilt = PredictionGroup({}, frame)
+                for prediction in group:
+                    rebuilt.add_prediction(prediction)
+                self.assert_plot(rebuilt, rgb, boxes)
                 np.testing.assert_array_equal(frame, original)
                 self.assertIs(group.base_image_path, frame)
                 self.assertIs(group[1].image_path, frame)
@@ -88,3 +92,7 @@ class TestPredictionPlot(unittest.TestCase):
             vars(obj).pop("_numpy_image_is_bgr", None)
         self.assert_plot(group, frame, [((2, 1), 2, 2, 3), ((3, 3), 4, 2, 3)])
         self.assert_plot(group[0], frame, [((2, 1), 2, 2, 3)])
+        empty = PredictionGroup({}, frame)
+        del empty._numpy_image_is_bgr
+        empty.add_prediction(group[0])
+        self.assert_plot(empty, frame, [((2, 1), 2, 2, 3)])
