@@ -196,11 +196,12 @@ class _LabelMapLoader(yaml.SafeLoader):
                     seen.add(field)
 
 
-def _load_yaml_labelmap(file):
+def _load_yaml_labelmap(file, *, for_folder=False):
     """Read the effective class mapping without silently dropping class IDs.
 
     Args:
         file: Open YAML label map.
+        for_folder: Ignore scalar settings encountered during folder discovery.
 
     Returns:
         Class names indexed by integer ID.
@@ -219,6 +220,10 @@ def _load_yaml_labelmap(file):
         # also encounters unrelated YAML files with non-numeric keys.
         if isinstance(names, dict):
             labelmap = {int(k): v for k, v in names.items()}
+        elif for_folder and isinstance(names, (str, bytes)):
+            # A scalar names setting is not a sequence of one-character classes.
+            loader.check_keys(root, file.name)
+            return {}
         else:
             labelmap = dict(enumerate(names))
         loader.check_keys(root, file.name)
@@ -234,9 +239,13 @@ def _load_yaml_labelmap(file):
 
 
 def load_labelmap(f):
+    return _load_labelmap(f, for_folder=False)
+
+
+def _load_labelmap(f, *, for_folder):
     if f.lower().endswith(".yaml") or f.lower().endswith(".yml"):
         with open(f) as file:
-            return _load_yaml_labelmap(file)
+            return _load_yaml_labelmap(file, for_folder=for_folder)
     else:
         with open(f) as file:
             lines = [line for line in file.readlines() if line.strip()]
