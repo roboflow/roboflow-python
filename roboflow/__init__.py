@@ -7,7 +7,7 @@ import sys
 import time
 from getpass import getpass
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from roboflow.adapters import rfapi
 from roboflow.config import API_URL, APP_URL, DEMO_KEYS, load_roboflow_api_key
@@ -54,15 +54,10 @@ def check_key(api_key, model, notebook, num_retries=0):
                 r = response.json()
                 return r
     else:  # then you're using a dummy key
-        sys.stdout.write(
-            "upload and label your dataset, and get an API KEY here: "
-            + APP_URL
-            + "/?model="
-            + model
-            + "&ref="
-            + notebook
-            + "\n"
-        )
+        api_keys_url = APP_URL + "/settings/api"
+        if notebook and notebook != "undefined":  # what Roboflow() passes when no notebook is named
+            api_keys_url += "?ref=" + quote(notebook, safe="")
+        sys.stdout.write("upload and label your dataset, and get an API KEY here: " + api_keys_url + "\n")
         return "onboarding"
 
 

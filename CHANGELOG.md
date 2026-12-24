@@ -32,6 +32,13 @@ All notable changes to this project will be documented in this file.
   a configured color still use blue
   ([#618](https://github.com/roboflow/roboflow-python/pull/618)).
 
+### Fixed
+
+- The link that `Roboflow(api_key="YOUR_API_KEY")` prints, with a placeholder
+  instead of a key, now takes you to your API keys. It used to open a "Train a
+  Custom Model" dialog
+  ([#634](https://github.com/roboflow/roboflow-python/pull/634)).
+
 ## 1.7.5
 
 ### Added
