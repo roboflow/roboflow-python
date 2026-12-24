@@ -75,3 +75,70 @@ class TestYoloSidecars(unittest.TestCase):
             self.assertEqual(images["/labels/batch/images/b.jpg"]["file"], "/labels/batch/labels/b.txt")
             self.assertIsNone(images["/labels/batch/images/c.jpg"])
             self.assertIsNone(images["/images/batch/labels/c.jpg"])
+
+    def test_mirror_keeps_names_and_nested_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stems = ("images_021", "labels_021", "images", "labels", "42", "images/42", "labels/42")
+            for stem in stems:
+                for directory, extension in (("Images", "jpg"), ("LABELS", "txt")):
+                    path = Path(tmp, "train", directory, f"{stem}.{extension}")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+
+            images = parsefolder(tmp)["images"]
+            self.assertEqual(
+                {i["file"]: i["annotationfile"]["file"] for i in images},
+                {f"/train/Images/{stem}.jpg": f"/train/LABELS/{stem}.txt" for stem in stems},
+            )
+
+    def test_mirror_does_not_label_an_unrelated_background_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("images/images_021.jpg", "images/labels_021.jpg", "labels/images_021.txt"):
+                path = Path(tmp, name)
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+
+            images = {i["file"]: i.get("annotationfile") for i in parsefolder(tmp)["images"]}
+            self.assertEqual(images["/images/images_021.jpg"]["file"], "/labels/images_021.txt")
+            self.assertIsNone(images["/images/labels_021.jpg"])
+
+    def test_mirror_wins_over_a_flat_path_and_ambiguous_mirrors_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (
+                "a.jpg",
+                "images/a.jpg",
+                "labels/a.txt",
+                "images/b.jpg",
+                "images/b.png",
+                "labels/b.txt",
+                "images/labels/c.jpg",
+                "labels/images/c.jpg",
+                "labels/labels/c.txt",
+                "images/d.jpg",
+                "d.txt",
+                "images/images_extra/e.jpg",
+                "labels/labels_extra/e.txt",
+            ):
+                path = Path(tmp, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+
+            images = parsefolder(tmp)["images"]
+            self.assertEqual(
+                {i["file"]: i["annotationfile"]["file"] for i in images if "annotationfile" in i},
+                {"/images/a.jpg": "/labels/a.txt", "/images/d.jpg": "/d.txt"},
+            )
+
+    def test_one_sided_layout_preserves_a_shared_parent_named_images_or_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pairs = {
+                "/images/train/images/a.jpg": "/images/train/a.txt",
+                "/labels/train/b.jpg": "/labels/train/labels/b.txt",
+            }
+            for name in (*pairs, *pairs.values()):
+                path = Path(tmp, name.lstrip("/"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+
+            images = parsefolder(tmp)["images"]
+            self.assertEqual({i["file"]: i["annotationfile"]["file"] for i in images}, pairs)
