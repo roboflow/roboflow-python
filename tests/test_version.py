@@ -1,8 +1,9 @@
+import io
 import json
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import requests
 import responses
@@ -101,6 +102,38 @@ class TestExport(unittest.TestCase):
         self.assertTrue(export)
         self.assertEqual(request.method, "GET")
         self.assertDictEqual(request.params, {"nocache": "true", "api_key": "test-api-key"})
+
+    def test_export_waits_for_long_generation_and_transient_empty_version(self):
+        pending = {"version": {"generating": True, "images": 3, "progress": 0.25}}
+        empty = {"version": {"generating": False, "images": 0}}
+        ready = {"version": {"generating": False, "images": 10}}
+        statuses = [pending] * 2000 + [empty, ready]
+        with (
+            patch.object(rfapi, "get_version", side_effect=statuses) as poll,
+            patch.object(rfapi, "get_version_export", return_value={"export": {}}) as export,
+            patch("roboflow.core.version.time.sleep") as sleep,
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertTrue(self.version.export("test-format"))
+
+        self.assertEqual(poll.call_count, len(statuses))
+        self.assertTrue(all(c.kwargs["nocache"] for c in poll.call_args_list))
+        self.assertEqual(sleep.call_args_list, [call(5)] * (len(statuses) - 1))
+        self.assertIn("25.0%", output.getvalue())
+        export.assert_called_once()
+
+    def test_generation_error_after_wait_stops_export(self):
+        statuses = [{"version": {"generating": True}}, rfapi.RoboflowError("poll failed")]
+        with (
+            patch.object(rfapi, "get_version", side_effect=statuses),
+            patch.object(rfapi, "get_version_export") as export,
+            patch("roboflow.core.version.time.sleep") as sleep,
+            self.assertRaisesRegex(rfapi.RoboflowError, "poll failed"),
+        ):
+            self.version.export("test-format")
+
+        sleep.assert_called_once_with(5)
+        export.assert_not_called()
 
     @responses.activate
     def test_export_raises_error_on_bad_request(self):
@@ -580,6 +613,20 @@ class TestOrientedObjectDetectionTraining(unittest.TestCase):
             version.create_training()
 
         self.assertEqual([call.request.method for call in responses.calls], ["GET"])
+
+    def test_oriented_training_rejects_empty_version_after_waiting(self):
+        version = get_version(type="oriented-object-detection")
+        statuses = [{"version": {"generating": True}}, {"version": {"generating": False, "images": 0}}]
+        with (
+            patch.object(rfapi, "get_version", side_effect=statuses),
+            patch.object(rfapi, "create_training_v2") as create,
+            patch("roboflow.core.version.time.sleep") as sleep,
+            self.assertRaisesRegex(rfapi.RoboflowError, "has no generated images"),
+        ):
+            version.create_training()
+
+        sleep.assert_called_once_with(5)
+        create.assert_not_called()
 
     @responses.activate
     @patch("roboflow.core.version.time.sleep", side_effect=AssertionError("The response disallows retries"))

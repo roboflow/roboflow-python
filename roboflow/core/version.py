@@ -385,23 +385,21 @@ class Version:
         generating = bool(version_obj.get("generating") or version_obj.get("images", 0) == 0)
         return generating, progress
 
-    def __wait_if_generating(self, recurse=False, *, reject_empty=False):
-        # checks if a given version is still in the progress of generating
-
-        still_generating, progress = self.__check_if_generating(reject_empty=reject_empty)
-
-        if still_generating:
-            progress_message = "Generating version still in progress. Progress: " + str(round(progress * 100, 2)) + "%"
-            sys.stdout.write("\r" + progress_message)
+    def __wait_if_generating(self, *, reject_empty=False):
+        """Poll generation without growing the call stack for long-running versions."""
+        waited = False
+        while True:
+            still_generating, progress = self.__check_if_generating(reject_empty=reject_empty)
+            if not still_generating:
+                break
+            sys.stdout.write(f"\rGenerating version still in progress. Progress: {round(progress * 100, 2)}%")
             sys.stdout.flush()
             time.sleep(5)
-            return self.__wait_if_generating(recurse=True, reject_empty=reject_empty)
+            waited = True
 
-        else:
-            if recurse:
-                sys.stdout.write("\n")
-                sys.stdout.flush()
-            return
+        if waited:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
 
     def download(self, model_format=None, location=None, overwrite: bool = False):
         """
