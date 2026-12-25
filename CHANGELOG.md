@@ -38,6 +38,10 @@ All notable changes to this project will be documented in this file.
   instead of a key, now takes you to your API keys. It used to open a "Train a
   Custom Model" dialog
   ([#634](https://github.com/roboflow/roboflow-python/pull/634)).
+- `plot()` and `save()` on multi-label classification predictions no longer
+  fail with `KeyError: 'top'`. They show the predicted classes and their
+  confidences
+  ([#110](https://github.com/roboflow/roboflow-python/issues/110)).
 
 ## 1.7.5
 
