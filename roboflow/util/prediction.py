@@ -60,6 +60,26 @@ def plot_image(image_path, *, numpy_image_is_bgr=False):
     return figure, axes
 
 
+def _classification_label(prediction):
+    """Describe a single-label or multi-label classification prediction.
+
+    Args:
+        prediction: Classification prediction from the Roboflow API.
+
+    Returns:
+        The class text, the confidence text, and the class used to pick a color.
+        Multi-label predictions have no ``top``; they list ``predicted_classes``
+        and give each class's confidence in ``predictions``.
+    """
+    try:
+        top = prediction["top"]
+    except KeyError:
+        classes = list(prediction["predicted_classes"])
+        confidences = ", ".join(str(prediction["predictions"][name]["confidence"]) for name in classes)
+        return ", ".join(classes), confidences, classes[0] if classes else None
+    return top, str(prediction["confidence"]), top
+
+
 def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=None):
     """
     Helper method to plot annotations
@@ -99,7 +119,8 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
             # Plot Rectangle
             axes.add_patch(rect)
     elif prediction["prediction_type"] == CLASSIFICATION_MODEL:
-        axes.set_title("Class: " + prediction["top"] + " | Confidence: " + str(prediction["confidence"]))
+        label, confidence, _ = _classification_label(prediction)
+        axes.set_title("Class: " + label + " | Confidence: " + confidence)
     elif prediction["prediction_type"] == INSTANCE_SEGMENTATION_MODEL:
         if prediction["class"] in colors.keys():
             stroke_color = colors[prediction["class"]]
@@ -268,7 +289,8 @@ class Prediction:
             )
 
         elif self["prediction_type"] == CLASSIFICATION_MODEL:
-            stroke_color = self._save_color(self["top"])
+            label, confidence, color_class = _classification_label(self)
+            stroke_color = self._save_color(color_class)
             # Get image dimensions
             height, width = image.shape[:2]
             # Get bottom amount for image
@@ -289,7 +311,7 @@ class Prediction:
             # Add text and relax
             cv2.putText(
                 image,
-                (self["top"] + " | " + "Confidence: " + str(self["confidence"])),
+                (label + " | " + "Confidence: " + confidence),
                 (int(width / 2), 5),
                 cv2.FONT_HERSHEY_DUPLEX,
                 0.5,
@@ -477,7 +499,8 @@ class PredictionGroup:
                 height, width = image.shape[:2]
 
                 border_size = 100
-                text = "Class: " + prediction["top"] + " | " + "Confidence: " + str(prediction["confidence"])
+                label, confidence, color_class = _classification_label(prediction)
+                text = "Class: " + label + " | " + "Confidence: " + confidence
                 text_size = cv2.getTextSize(text, cv2.FONT_HERSHEY_COMPLEX, 1, 1)[0]
                 # Apply Border
                 image = cv2.copyMakeBorder(
@@ -498,7 +521,7 @@ class PredictionGroup:
                     (int(text_x), int(border_size / 2)),
                     cv2.FONT_HERSHEY_COMPLEX,
                     1,
-                    prediction._save_color(prediction["top"], default=(0, 0, 0)),
+                    prediction._save_color(color_class, default=(0, 0, 0)),
                     1,
                 )
             elif self.base_prediction_type == INSTANCE_SEGMENTATION_MODEL:

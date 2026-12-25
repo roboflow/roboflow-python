@@ -159,6 +159,26 @@ class TestPredictionSave(unittest.TestCase):
         # The label goes on a border around the image.
         self.assertEqual(image.shape, (992 + 200, 1024 + 200, 3))
 
+    def test_multilabel_classification(self):
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        response = {
+            "predictions": {"rabbit": {"confidence": 0.91}, "fox": {"confidence": 0.12}, "grass": {"confidence": 0.64}},
+            "predicted_classes": ["rabbit", "grass"],
+        }
+        group = PredictionGroup.create_prediction_group(
+            response, IMAGE_PATH, CLASSIFICATION_MODEL, {}, colors={"rabbit": "#FF0000"}
+        )
+        for result in (group[0], group):
+            with self.subTest(result=type(result)):
+                border = self._save(result)[:100]
+                self.assertTrue(np.any(np.all(border == (0, 0, 255), axis=-1)))
+                with mock.patch.object(plt, "show"):
+                    result.plot()
+                self.assertEqual(plt.gca().get_title(), "Class: rabbit, grass | Confidence: 0.91, 0.64")
+                plt.close("all")
+
     def test_semantic_segmentation(self):
         import base64
 
