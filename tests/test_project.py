@@ -1522,3 +1522,54 @@ class TestPerImageAnnotationOverwrite(RoboflowTest):
         calls, _ = self._upload({"id": "img-id", "duplicate": True})
         self.assertEqual(len(calls), 1)
         self.assertIn("overwrite=true", calls[0].request.url)
+
+    def test_poll_loop_caps_sleep_and_passes_request_timeout(self):
+        from unittest.mock import patch
+
+        from roboflow.adapters.rfapi import RoboflowError
+        from roboflow.core.workspace import _poll_zip_status
+
+        now = [0.0]
+        sleeps = []
+        timeouts = []
+
+        def fake_monotonic():
+            return now[0]
+
+        def fake_sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        def fake_get_status(api_key, ws, task_id, timeout=None):
+            timeouts.append(timeout)
+            return {"status": "running"}
+
+        with (
+            patch("roboflow.core.workspace.time.monotonic", side_effect=fake_monotonic),
+            patch("roboflow.core.workspace.time.sleep", side_effect=fake_sleep),
+            patch("roboflow.core.workspace.rfapi.get_zip_upload_status", side_effect=fake_get_status),
+        ):
+            with self.assertRaises(RoboflowError):
+                _poll_zip_status("key", "ws", "task-1", poll_interval=10.0, poll_timeout=0.5)
+
+        self.assertEqual(sleeps, [0.5])
+        self.assertTrue(all(t is not None and t <= 0.5 for t in timeouts))
+
+    @responses.activate
+    def test_poll_request_timeout_raises_roboflow_error_without_api_key(self):
+        from roboflow.core.workspace import _poll_zip_status
+
+        url = f"{API_URL}/ws/upload/zip/task-1"
+        responses.add(responses.GET, url, json={"status": "running"}, status=200)
+        responses.add(
+            responses.GET,
+            url,
+            body=requests.exceptions.ConnectTimeout(f"Max retries exceeded with url: {url}?api_key=secret-key"),
+        )
+
+        with self.assertRaises(RoboflowError) as ctx:
+            _poll_zip_status("secret-key", "ws", "task-1", poll_interval=0, poll_timeout=60)
+
+        self.assertIn("timed out after 60s (task_id=task-1, last_status=running)", str(ctx.exception))
+        printed = "".join(traceback.format_exception(type(ctx.exception), ctx.exception, ctx.exception.__traceback__))
+        self.assertNotIn("api_key=secret-key", printed)
