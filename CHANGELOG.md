@@ -40,7 +40,8 @@ All notable changes to this project will be documented in this file.
   ([#634](https://github.com/roboflow/roboflow-python/pull/634)).
 - `Workspace.project()` accepts the full project IDs that `Workspace.projects()`
   and `Project.id` return (ex: `my-workspace/my-project`). It used to reject
-  them with "project is not available in this workspace".
+  them with "project is not available in this workspace"
+  ([#646](https://github.com/roboflow/roboflow-python/pull/646)).
 
 ## 1.7.5
 
