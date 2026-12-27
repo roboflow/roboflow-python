@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from roboflow.adapters.rfapi import RoboflowError
 from roboflow.core.workspace import Workspace, _zip_directory
 
 
@@ -17,6 +18,61 @@ def _make_workspace():
         default_workspace="test-ws",
         model_format="yolov8",
     )
+
+
+def _project_info(project_id):
+    return {
+        "id": project_id,
+        "type": "object-detection",
+        "name": "My Project",
+        "created": 1593802673.521,
+        "updated": 1663269501.654,
+        "images": 0,
+        "unannotated": 0,
+        "annotation": "things",
+        "public": False,
+        "splits": {},
+        "colors": {},
+        "classes": {},
+    }
+
+
+class TestProjectLookup(unittest.TestCase):
+    def setUp(self):
+        self.workspace = _make_workspace()
+        self.workspace.project_list = [_project_info("test-ws/my-project")]
+        get_project = patch(
+            "roboflow.core.workspace.rfapi.get_project",
+            return_value={"project": _project_info("test-ws/my-project")},
+        )
+        self.get_project = get_project.start()
+        self.addCleanup(get_project.stop)
+
+    def test_accepts_slug(self):
+        self.assertEqual(self.workspace.project("my-project").id, "test-ws/my-project")
+        self.get_project.assert_called_once_with("test-key", "test-ws", "my-project")
+
+    def test_accepts_ids_returned_by_projects(self):
+        project_ids = self.workspace.projects()
+
+        self.assertEqual(project_ids, ["test-ws/my-project"])
+        self.assertEqual(self.workspace.project(project_ids[0]).id, "test-ws/my-project")
+        self.get_project.assert_called_once_with("test-key", "test-ws", "my-project")
+
+    def test_rejects_ids_from_other_workspaces(self):
+        # "other-test-ws/" ends with this workspace's URL, but is a different workspace.
+        for project_id in ("other-ws/my-project", "other-test-ws/my-project", "test-ws/my-project/1"):
+            with self.subTest(project_id=project_id), self.assertRaises(RuntimeError):
+                self.workspace.project(project_id)
+        self.get_project.assert_not_called()
+
+    def test_get_or_create_does_not_put_workspace_in_new_project_name(self):
+        self.get_project.side_effect = RoboflowError("not found", status_code=404)
+        with patch.object(self.workspace, "create_project") as create_project:
+            _, created = self.workspace._get_or_create_project("test-ws/my-project")
+
+        self.assertTrue(created)
+        self.assertEqual(create_project.call_args.kwargs["project_name"], "my-project")
 
 
 class TestTwoStage(unittest.TestCase):
