@@ -7,7 +7,11 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import responses
+
+from roboflow.config import API_URL
 from roboflow.core.workspace import Workspace, _zip_directory
+from tests import PROJECT_NAME, WORKSPACE_NAME, RoboflowTest
 
 
 def _make_workspace():
@@ -17,6 +21,22 @@ def _make_workspace():
         default_workspace="test-ws",
         model_format="yolov8",
     )
+
+
+class TestProjectLookup(RoboflowTest):
+    def test_accepts_ids_returned_by_projects(self):
+        project_id = self.workspace.projects()[0]
+        self.assertEqual(self.workspace.project(project_id).id, project_id)
+
+    def test_rejects_ids_from_other_workspaces(self):
+        with self.assertRaises(RuntimeError):
+            self.workspace.project(f"other-workspace/{PROJECT_NAME}")
+
+    def test_new_project_name_has_no_workspace_prefix(self):
+        responses.get(f"{API_URL}/{WORKSPACE_NAME}/new-project", status=404)
+        with patch.object(self.workspace, "create_project") as create_project:
+            self.workspace._get_or_create_project(f"{WORKSPACE_NAME}/new-project")
+        self.assertEqual(create_project.call_args.kwargs["project_name"], "new-project")
 
 
 class TestTwoStage(unittest.TestCase):

@@ -63,7 +63,8 @@ class Workspace:
         Retrieve all projects in the workspace.
 
         Returns:
-            List of Project objects.
+            List of project IDs (str), for example ``"my-workspace/my-project"``.
+            Pass one to ``Workspace.project()`` to get its Project object.
         """
         from roboflow.core.project import Project
 
@@ -81,7 +82,9 @@ class Workspace:
         This object can be used to retrieve the model through which to run inference.
 
         Args:
-            project_id (str): id of the project
+            project_id (str): the project's URL slug (``"my-project"``) or its full
+                ID (``"my-workspace/my-project"``), as returned by ``projects()``.
+                This is not the project's display name.
 
         Returns:
             Project Object
@@ -95,7 +98,7 @@ class Workspace:
         if self.__api_key in DEMO_KEYS:
             return Project(self.__api_key, {}, self.model_format)
 
-        # project_id = project_id.replace(self.url + "/", "")
+        project_id = project_id.removeprefix(f"{self.url}/")
 
         if "/" in project_id:
             raise RuntimeError(f"The {project_id} project is not available in this ({self.url}) workspace")
@@ -716,6 +719,9 @@ class Workspace:
         return None
 
     def _get_or_create_project(self, project_id, license: str = "MIT", type: str = "object-detection"):
+        # Also used as the new project's name, which should not include the workspace.
+        project_id = project_id.removeprefix(f"{self.url}/")
+
         try:
             existing_project = self.project(project_id)
             return existing_project, False
