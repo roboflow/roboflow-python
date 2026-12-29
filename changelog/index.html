@@ -1,0 +1,2173 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official Roboflow Python package.">
+      
+      
+        <meta name="author" content="Roboflow">
+      
+      
+        <link rel="canonical" href="https://roboflow.github.io/roboflow-python/changelog/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="https://media.roboflow.com/roboflow_logomark_white.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Changelog - Roboflow Python</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../styles.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-P7ZG0Y19G5"),document.addEventListener("DOMContentLoaded",function(){document.forms.search&&document.forms.search.query.addEventListener("blur",function(){this.value&&e("event","search",{search_term:this.value})});document$.subscribe(function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)}),t.hidden=!1}),location$.subscribe(function(t){e("config","G-P7ZG0Y19G5",{page_path:t.pathname})})});var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-P7ZG0Y19G5",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#changelog" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Roboflow Python" class="md-header__button md-logo" aria-label="Roboflow Python" data-md-component="logo">
+      
+  <img src="https://media.roboflow.com/roboflow_logomark_white.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Roboflow Python
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Changelog
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/roboflow/roboflow-python" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    roboflow/roboflow-python
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Roboflow Python" class="md-nav__button md-logo" aria-label="Roboflow Python" data-md-component="logo">
+      
+  <img src="https://media.roboflow.com/roboflow_logomark_white.png" alt="logo">
+
+    </a>
+    Roboflow Python
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/roboflow/roboflow-python" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    roboflow/roboflow-python
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_1" id="__nav_2_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Core
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/dataset/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/project/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Projects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/workspace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workspaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/cloud-streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cloud Streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Versions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../core/training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trainings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Models
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/object-detection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Object Detection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/classification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/instance-segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Instance Segmentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/semantic-segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Semantic Segmentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/roboflow/roboflow-python/blob/main/CHANGELOG.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#180" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.8.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.8.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#175" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.5
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.5">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#174" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.4
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.4">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deprecated" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deprecated
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Removed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#173" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.3
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.3">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#172" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.2
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#171" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#170" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.7.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.7.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#161" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.6.1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.6.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.6.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.6.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#151" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.5.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#150" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.5.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#141" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4.1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.4.1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#140" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.4.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added-support-for-multiple-models-per-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added — Support for multiple models per version
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#added_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deprecated_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deprecated
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1311" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3.11
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.3.11">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3.10
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.3.10">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#139" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3.9
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.3.9">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added-model-evaluations-sdk-cli" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added — Model evaluations SDK &amp; CLI
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#137" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3.7
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.3.7">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added-soft-delete-trash-support" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added — Soft-delete / Trash support
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed-workflows-created-via-sdkcli-now-execute-successfully" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed — Workflows created via SDK/CLI now execute successfully
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed-image-upload-no-longer-re-encodes-images" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed — Image upload no longer re-encodes images
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#backward-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Backward compatibility
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1150" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1.50
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<p>All notable changes to this project will be documented in this file.</p>
+<h2 id="180">1.8.0<a class="headerlink" href="#180" title="Permanent link">&para;</a></h2>
+<h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Run Workflows and models on live cameras with <a href="https://github.com/roboflow/roboflow-python/blob/main/docs/core/cloud-streaming.md">Cloud Streaming</a>
+  in both <code>roboflow</code> and <code>roboflow-slim</code>. Use <code>workspace.cloud_streaming</code> to manage
+  sources and camera groups, start and schedule jobs, subscribe to live results,
+  manage recordings and stop processing
+  (<a href="https://github.com/roboflow/roboflow-python/pull/649">#649</a>).</li>
+<li>Auto Label with a saved Workflow:
+  <code>Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})</code>
+  and <code>roboflow autolabel start --model-type workflow --workflow-output
+  predictions --class-mapping '{"car": "vehicle"}'</code>. <code>model</code> is the
+  Workflow's URL, <code>class_mapping</code> maps each class it outputs to a project
+  class (classes left out are dropped), and every mapped class starts at
+  <code>confidence</code> (0.5 when omitted) unless <code>confidence_thresholds</code> sets it.
+  <code>workflow_inputs</code> / <code>--workflow-inputs</code> fill the Workflow's other inputs
+  (<a href="https://github.com/roboflow/roboflow-python/pull/594">#594</a>).</li>
+<li>Label by Example:
+  <code>Project.autolabel("batch-id", model="gemini-4-argon-boxes", reference_examples=["image-id-1", "image-id-2"])</code>
+  and <code>roboflow autolabel start --reference-example image-id-1
+  --reference-example image-id-2</code> show the model up to 10 labeled images of
+  the project, with their boxes of the job's classes, before every image it
+  labels. <code>Project.autolabel_preview</code> and <code>roboflow autolabel preview</code> take
+  them too, and <code>roboflow autolabel models</code> marks the models that take them
+  (<code>takesReferenceExamples</code> in <code>Workspace.autolabel_models()</code>)
+  (<a href="https://github.com/roboflow/roboflow-python/pull/595">#595</a>).</li>
+</ul>
+<h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>PredictionGroup.save()</code> now draws bounding boxes in each class's project
+  color when available, instead of using blue for every class. Boxes without
+  a configured color still use blue
+  (<a href="https://github.com/roboflow/roboflow-python/pull/618">#618</a>).</li>
+</ul>
+<h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Redact API keys from SDK errors and unhandled CLI failures. Keep CLI output
+  valid JSON when SDK calls print progress in <code>--json</code> mode
+  (<a href="https://github.com/roboflow/roboflow-python/pull/548">#548</a>, <a href="https://github.com/roboflow/roboflow-python/pull/547">#547</a>).</li>
+<li>Match annotations to the correct images in directory uploads, including YOLO
+  datasets with mixed-case folder names or labels in multiple locations.
+  Reject ambiguous YAML class mappings and accept missing COCO metadata
+  (<a href="https://github.com/roboflow/roboflow-python/pull/602">#602</a>, <a href="https://github.com/roboflow/roboflow-python/pull/421">#421</a>, <a href="https://github.com/roboflow/roboflow-python/pull/612">#612</a>, <a href="https://github.com/roboflow/roboflow-python/pull/613">#613</a>, <a href="https://github.com/roboflow/roboflow-python/pull/584">#584</a>).</li>
+<li>Send required headers on signed ZIP uploads, encode annotation query parameters,
+  and handle retry limits correctly when uploading annotations
+  (<a href="https://github.com/roboflow/roboflow-python/pull/561">#561</a>, <a href="https://github.com/roboflow/roboflow-python/pull/622">#622</a>, <a href="https://github.com/roboflow/roboflow-python/pull/528">#528</a>).</li>
+<li>Respect EXIF orientation for local JPEGs, support RGBA and palette inputs,
+  and use the dimensions returned by hosted prediction endpoints
+  (<a href="https://github.com/roboflow/roboflow-python/pull/603">#603</a>, <a href="https://github.com/roboflow/roboflow-python/pull/600">#600</a>, <a href="https://github.com/roboflow/roboflow-python/pull/592">#592</a>).</li>
+<li>Preserve dimensions and color order for NumPy frames, serialize their image
+  paths as <code>null</code>, and support saving predictions from these frames
+  (<a href="https://github.com/roboflow/roboflow-python/pull/617">#617</a>, <a href="https://github.com/roboflow/roboflow-python/pull/608">#608</a>, <a href="https://github.com/roboflow/roboflow-python/pull/607">#607</a>, <a href="https://github.com/roboflow/roboflow-python/pull/601">#601</a>).</li>
+<li>Align semantic masks with image coordinates, set the prediction group type
+  on the first addition, and report failed image writes
+  (<a href="https://github.com/roboflow/roboflow-python/pull/616">#616</a>, <a href="https://github.com/roboflow/roboflow-python/pull/614">#614</a>, <a href="https://github.com/roboflow/roboflow-python/pull/615">#615</a>).</li>
+<li>Classify each detected crop in two-stage inference, return JPEG bytes from
+  <code>TrainedModel.predict()</code> for image responses, and preserve the selected model
+  version for classification and keypoint video inference
+  (<a href="https://github.com/roboflow/roboflow-python/pull/606">#606</a>, <a href="https://github.com/roboflow/roboflow-python/pull/611">#611</a>, <a href="https://github.com/roboflow/roboflow-python/pull/624">#624</a>).</li>
+<li>Check download status before writing model weights and explain failures
+  when loading legacy YOLO checkpoints
+  (<a href="https://github.com/roboflow/roboflow-python/pull/623">#623</a>, <a href="https://github.com/roboflow/roboflow-python/pull/523">#523</a>).</li>
+<li>Read package metadata files as UTF-8 during installation and restore
+  the Quickstart and Changelog links in the SDK documentation
+  (<a href="https://github.com/roboflow/roboflow-python/pull/599">#599</a>, <a href="https://github.com/roboflow/roboflow-python/pull/521">#521</a>).</li>
+<li>The link that <code>Roboflow(api_key="YOUR_API_KEY")</code> prints, with a placeholder
+  instead of a key, now takes you to your API keys. It used to open a "Train a
+  Custom Model" dialog
+  (<a href="https://github.com/roboflow/roboflow-python/pull/634">#634</a>).</li>
+<li>Restore the SDK documentation build on Python 3.12 and check it on every pull request
+  (<a href="https://github.com/roboflow/roboflow-python/pull/589">#589</a>).</li>
+</ul>
+<h2 id="175">1.7.5<a class="headerlink" href="#175" title="Permanent link">&para;</a></h2>
+<h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Package custom OWLv2 checkpoints for upload with <code>Workspace.deploy_model()</code>.
+  See <a href="docs/owlv2-upload.md">Upload a custom OWLv2 model</a>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/569">#569</a>).</li>
+<li><code>Project.autolabel(..., size_filter={"minWidth": 20, "maxWidth": 400})</code> and
+  <code>roboflow autolabel start --min-width 20 --max-width 400</code> (also
+  <code>--min-height</code>, <code>--max-height</code>) drop labels whose box is outside those sizes,
+  in image pixels. Each bound is optional and inclusive; a polygon, mask or
+  keypoint instance is measured by the box around it, and classification
+  projects ignore the filter. Sent as the API's <code>sizeFilter</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/593">#593</a>).</li>
+<li><code>roboflow autolabel models</code> shows the project types each model labels, now
+  that the catalog has keypoint and classification models besides detection
+  and segmentation ones
+  (<a href="https://github.com/roboflow/roboflow-python/pull/593">#593</a>).</li>
+</ul>
+<h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The Auto Label docs cover keypoint-detection projects labeled by the
+  catalog's keypoint models (ex: <code>gemini-4-argon-keypoints</code>), which place each
+  class skeleton's keypoints and ignore <code>keypoint_confidence_threshold</code>, and
+  use current model ids in their examples: <code>gpt-6-astra-boxes</code> still runs but
+  is no longer listed by <code>Workspace.autolabel_models()</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/593">#593</a>).</li>
+</ul>
+<h3 id="fixed_1">Fixed<a class="headerlink" href="#fixed_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>Project.train()</code> uses aspect-preserving resize with black padding by default
+  for oriented object detection. <code>Version.train()</code> uses server-side export
+  preparation for oriented object detection and returns the run's <code>TrainedModel</code>.
+  Use <code>Version.create_training()</code> to start a run and track it separately
+  (<a href="https://github.com/roboflow/roboflow-python/pull/590">#590</a>).</li>
+</ul>
+<h2 id="174">1.7.4<a class="headerlink" href="#174" title="Permanent link">&para;</a></h2>
+<h3 id="added_2">Added<a class="headerlink" href="#added_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Move existing images into an annotation batch, by image IDs or by tag.
+  <code>Project.move_images_to_batch(batch_name=..., image_ids=[...])</code> (or
+  <code>tag=...</code>, or <code>batch_id=...</code> for an existing batch) returns
+  <code>{batchId, batchName, moved, skipped}</code>; <code>batch_name</code> reuses the batch with
+  that name or creates it. One call moves at most 1000 images, by IDs or by
+  tag; a larger tag is refused before anything moves. The CLI is
+  <code>roboflow annotation batch move -p &lt;project&gt; (--batch-name N | --batch-id ID)
+  (--tag T | --image-id ID ...)</code>, with <code>--json</code> and the usual exit codes.
+  Needs the <code>POST /{workspace}/{project}/annotation-batches/move</code> API
+  (<a href="https://github.com/roboflow/roboflow-python/pull/565">#565</a>).</li>
+<li><code>rf.workspace().workflow_evals().search_dataset(dataset_id, query=..., limit=..., cursor=...)</code>
+  searches the Cases of a Workflow Eval Dataset with semantic, source
+  (filename, tags, size) and saved ground-truth filters, and returns a page of
+  items with <code>coverage</code>, <code>total</code> and a <code>nextCursor</code> to continue from
+  (<a href="https://github.com/roboflow/roboflow-python/pull/578">#578</a>).</li>
+<li>Docs for video Auto Label on action-recognition projects:
+  <code>Project.autolabel(batch_id, model="video-segment", ontology={"a person jumps": "jump"},
+  model_options={"sampleFps": 2})</code> and
+  <code>roboflow autolabel start -p &lt;project&gt; --batch-id &lt;batch&gt; -m video-segment --model-options '{"sampleFps": 2}'</code>
+  label a batch of videos, and <code>Workspace.autolabel_job</code> documents the video
+  progress fields (<code>framesPlanned</code>, <code>framesSampled</code>, <code>videos</code>, ...). Needs a
+  Roboflow API release with action-recognition Auto Label
+  (<a href="https://github.com/roboflow/roboflow-python/pull/585">#585</a>).</li>
+<li><code>Project.autolabel(..., keypoint_confidence_threshold=0.75)</code> and
+  <code>roboflow autolabel start --keypoint-confidence 0.75</code> set the lowest confidence
+  a predicted keypoint needs to be saved as visible when a keypoint-detection
+  project is labeled with a trained keypoint model. Points below it are saved as
+  not visible; omitted, the server default (0.6) applies
+  (<a href="https://github.com/roboflow/roboflow-python/pull/571">#571</a>).</li>
+<li><code>Project.autolabel(..., existing_annotations=...)</code> and
+  <code>roboflow autolabel start --existing-annotations ...</code> choose what a job does
+  with annotations already on the batch images: <code>"replace"</code> (the default)
+  removes them, <code>"preserve"</code> keeps them and adds every prediction, and
+  <code>"merge"</code> keeps them and adds only the predictions that don't overlap an
+  existing annotation of the same class (IoU of at least 0.5), so objects that
+  are already labeled aren't duplicated
+  (<a href="https://github.com/roboflow/roboflow-python/pull/570">#570</a>).</li>
+</ul>
+<h3 id="deprecated">Deprecated<a class="headerlink" href="#deprecated" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>Project.autolabel(..., preserve_existing_annotations=True)</code> still works but
+  warns; use <code>existing_annotations="preserve"</code>. <code>--preserve-existing</code> is now a
+  hidden alias of <code>--existing-annotations preserve</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/570">#570</a>).</li>
+</ul>
+<h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Custom model weight uploads no longer support YOLOv5, YOLOv7, YOLOv9, or
+  YOLOv10. Existing models remain available for inference, and YOLO dataset
+  formats remain supported (<a href="https://github.com/roboflow/roboflow-python/pull/572">#572</a>).</li>
+</ul>
+<h3 id="fixed_2">Fixed<a class="headerlink" href="#fixed_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>TrainedModel.download()</code> saves the file as <code>weights</code> plus the extension of
+  the artifact that the API serves, for example <code>weights.onnx</code>. Before, it
+  always used <code>weights.pt</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/582">#582</a>).</li>
+<li>Folder uploads (<code>upload_dataset()</code> and <code>roboflow image upload &lt;folder&gt;</code>) skip
+  a CSV with fewer than six columns, such as a table of image metadata, with a
+  warning. Before, its rows were sent as the annotation of every image they
+  named, which failed the save, even when the folder's annotation CSV also
+  listed the image (<a href="https://github.com/roboflow/roboflow-python/pull/583">#583</a>).</li>
+</ul>
+<h2 id="173">1.7.3<a class="headerlink" href="#173" title="Permanent link">&para;</a></h2>
+<h3 id="added_3">Added<a class="headerlink" href="#added_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>roboflow api-key roll &lt;key_id&gt;</code> revokes an API key and creates its replacement
+  in one step, printing the new secret once. <code>--rotation-due-at</code> and <code>--owner</code>
+  (repeatable) set the replacement's rotation schedule; omitted, the old key's
+  schedule carries over. A protected key returns exit code 1 with a hint, like
+  <code>revoke</code>; a key that was already rolled or revoked is not found (exit code 3)
+  (<a href="https://github.com/roboflow/roboflow-python/pull/566">#566</a>).</li>
+<li><code>roboflow api-key create</code> and <code>update</code> accept <code>--rotation-due-at</code> and <code>--owner</code>
+  (repeatable) to set a key's rotation schedule; <code>update</code> also takes
+  <code>--clear-rotation-due-at</code> and <code>--clear-owners</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/566">#566</a>).</li>
+</ul>
+<h2 id="172">1.7.2<a class="headerlink" href="#172" title="Permanent link">&para;</a></h2>
+<h3 id="fixed_3">Fixed<a class="headerlink" href="#fixed_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>upload_dataset(..., annotation_overwrite=True)</code> and
+  <code>roboflow image upload ./dir --annotation-overwrite</code> now replace annotations
+  on duplicate images outside the zip flow too, and <code>roboflow upload</code> accepts
+  <code>--annotation-overwrite</code>. A duplicate whose annotations the API kept now logs
+  <code>annotations = kept existing</code> instead of a misleading warning
+  (<a href="https://github.com/roboflow/roboflow-python/pull/552">#552</a>).</li>
+<li><code>Project.search</code> raises <code>RoboflowError</code> with the API's message and status
+  code instead of <code>KeyError: 'results'</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/556">#556</a>).</li>
+<li><code>Prediction.save()</code> no longer crashes on object-detection, keypoint,
+  classification and semantic-segmentation predictions, or on hosted
+  <code>https://</code> images (<a href="https://github.com/roboflow/roboflow-python/pull/560">#560</a>).</li>
+<li>Failed annotation saves during upload are retried
+  (<a href="https://github.com/roboflow/roboflow-python/pull/558">#558</a>).</li>
+</ul>
+<h3 id="changed_2">Changed<a class="headerlink" href="#changed_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Image uploads and annotation saves reuse connections (one session per
+  worker thread) instead of a new TCP + TLS handshake per request
+  (<a href="https://github.com/roboflow/roboflow-python/pull/558">#558</a>).</li>
+<li>Every SDK and CLI request sends <code>User-Agent: roboflow-python/&lt;version&gt;</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/559">#559</a>).</li>
+<li>Auto-label docstring examples use <code>gemini-3-8-flash-boxes</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/557">#557</a>).</li>
+</ul>
+<h2 id="171">1.7.1<a class="headerlink" href="#171" title="Permanent link">&para;</a></h2>
+<h3 id="added_4">Added<a class="headerlink" href="#added_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Native Action Recognition video in the CLI
+  (<a href="https://github.com/roboflow/roboflow-python/pull/544">#544</a>):</li>
+<li><code>roboflow video upload</code> streams the original MP4/MOV bytes unchanged and
+    reports the canonical video ID. It waits for processing by default;
+    <code>--no-wait</code> returns once the bytes are stored.</li>
+<li><code>roboflow video upload-status</code> reads or waits for ingestion state.</li>
+<li><code>roboflow video annotate</code> sends one complete <code>roboflow-video-coco</code> document
+    unchanged, so native frame indices, PTS and rational time bases are kept.
+    It supports <code>--overwrite</code>, <code>-s/--split</code> and
+    <code>--add-to-dataset/--no-add-to-dataset</code>.</li>
+<li>Errors follow the CLI exit-code contract: <code>2</code> for a rejected API key, <code>3</code>
+    for an unknown project or video, <code>1</code> otherwise. See the
+    <a href="CLI-COMMANDS.md#native-video-upload-and-segment-annotation">CLI quickstart</a>.</li>
+<li><code>Project.annotate_video_segments(video_id, document, ...)</code> submits video
+  segment annotations from Python
+  (<a href="https://github.com/roboflow/roboflow-python/pull/534">#534</a>). Identical
+  re-submits succeed; different segments require <code>overwrite=True</code>.</li>
+<li>Search can select media types
+  (<a href="https://github.com/roboflow/roboflow-python/pull/542">#542</a>). Pass
+  <code>media_types=["video"]</code> or <code>["image", "video"]</code> in the SDK, or
+  <code>--media-types</code> in <code>roboflow search</code> and <code>roboflow image search</code>. Every hit
+  carries <code>mediaType</code>; video hits add a signed <code>videoUrl</code> when <code>url</code> is
+  requested. Omitting it keeps the image-only default.</li>
+</ul>
+<h3 id="changed_3">Changed<a class="headerlink" href="#changed_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li>JSON usage errors keep the option name, e.g.
+  <code>Invalid value for '--poll-interval': ...</code>.</li>
+<li>NumPy is no longer capped below 2.4 at runtime
+  (<a href="https://github.com/roboflow/roboflow-python/pull/519">#519</a>).</li>
+</ul>
+<h2 id="170">1.7.0<a class="headerlink" href="#170" title="Permanent link">&para;</a></h2>
+<h3 id="added_5">Added<a class="headerlink" href="#added_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Workflow Evals in the SDK and CLI
+  (<a href="https://github.com/roboflow/roboflow-python/pull/540">#540</a>):</li>
+<li><code>rf.workspace().workflow_evals()</code> provides access to evaluations, specs,
+    datasets and cases, bindings, preparation, runs, exports, embeddings,
+    evaluator discovery, schemas, and agent resources.</li>
+<li>Helpers support case asset uploads, streamed AI drafting, confirmed deletion,
+    and bounded polling for runs and exports.</li>
+<li><code>roboflow workflow-eval ...</code> exposes the same operations. Request bodies
+    accept inline JSON, files, or stdin; <code>--json</code> returns structured output and
+    errors. Destructive commands request confirmation unless <code>--yes</code> is passed.</li>
+<li>Requires Workflow Evals access in the workspace and the corresponding
+    <code>workflow-evals:*</code> API-key scopes. See the
+    <a href="CLI-COMMANDS.md#evaluate-workflows-workflow-evals">CLI quickstart</a>.</li>
+</ul>
+<h2 id="161">1.6.1<a class="headerlink" href="#161" title="Permanent link">&para;</a></h2>
+<h3 id="added_6">Added<a class="headerlink" href="#added_6" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Native Action Recognition video uploads with <code>Project.upload_video</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/535">#535</a>). Upload original
+  MP4/MOV bytes with batch, tags, metadata, and split; read processing state
+  with <code>get_video_upload_status</code> or use bounded polling with
+  <code>wait_for_video_upload</code> / <code>upload_video(..., wait=True)</code>. Use the final
+  <code>uploaded</code> response's <code>videoId</code>: deduplication can change the canonical
+  Source ID and return <code>resolvedBatch: null</code>. See the
+  <a href="docs/core/project.md#upload-a-native-action-recognition-video">public upload example</a>.</li>
+</ul>
+<h3 id="fixed_4">Fixed<a class="headerlink" href="#fixed_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li>CLI project creation honors <code>--api-key</code> and the selected workspace's stored
+  credentials (<a href="https://github.com/roboflow/roboflow-python/pull/536">#536</a>).</li>
+<li><code>roboflow train start --type cosmos3-edge</code> returns a <code>trainingId</code>
+  through the v2 training API even without a custom recipe
+  (<a href="https://github.com/roboflow/roboflow-python/pull/537">#537</a>).</li>
+</ul>
+<h2 id="160">1.6.0<a class="headerlink" href="#160" title="Permanent link">&para;</a></h2>
+<h3 id="added_7">Added<a class="headerlink" href="#added_7" title="Permanent link">&para;</a></h3>
+<ul>
+<li>EU region selection for the SDK and CLI
+  (<a href="https://github.com/roboflow/roboflow-python/pull/513">#513</a>):</li>
+<li><code>ROBOFLOW_REGION=us|eu</code> (case-insensitive) selects the platform; an
+    environment value takes precedence over the saved region.</li>
+<li><code>roboflow auth login --region eu</code> authenticates against the EU
+    data-residency platform and records the credentials' region.</li>
+<li><code>roboflow auth set-region &lt;us|eu&gt;</code> saves the region; <code>roboflow auth status</code>
+    reports the region and environment.</li>
+<li>Explicit per-URL settings such as <code>API_URL</code> still take precedence over the
+    region. Hosted semantic segmentation has no EU deployment and raises an
+    error in the EU region instead of sending images to the US.</li>
+<li><code>project create --type action-recognition</code> in the CLI
+  (<a href="https://github.com/roboflow/roboflow-python/pull/532">#532</a>). Requires a
+  Roboflow platform release that accepts the type; older releases answer
+  HTTP 422 and the CLI adds a hint.</li>
+<li>Action Recognition training from the SDK
+  (<a href="https://github.com/roboflow/roboflow-python/pull/533">#533</a>):
+  <code>Version.create_training(model_type="cosmos3-edge", ...)</code> ensures the
+  <code>video-coco</code> export and returns a <code>Training</code> handle. <code>Version.train()</code> is
+  unchanged.</li>
+<li><code>add_to_dataset</code> on <code>Project.single_upload</code> / <code>Project.save_annotation</code>
+  (<a href="https://github.com/roboflow/roboflow-python/pull/531">#531</a>). Pass
+  <code>False</code> to store an annotation without moving the image out of its batch
+  into the Dataset. The default (<code>None</code>) keeps the API's current behavior.</li>
+</ul>
+<h2 id="151">1.5.1<a class="headerlink" href="#151" title="Permanent link">&para;</a></h2>
+<h3 id="added_8">Added<a class="headerlink" href="#added_8" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Model evaluation comparison for a dataset version
+  (<a href="https://github.com/roboflow/roboflow-python/pull/529">#529</a>):</li>
+<li><code>Workspace.compare_model_evaluations(project, version, frontier_metric=None)</code>
+    — compare test-set accuracy and median latency, including Pareto frontier
+    membership and reasons models are excluded.</li>
+<li><code>roboflow --workspace &lt;workspace&gt; eval compare --project &lt;project&gt; --version &lt;N&gt;</code>
+    — display the comparison as a table; use <code>--json</code> for the public API response.
+    Use <code>--frontier-metric</code> to choose the metric for frontier membership.</li>
+<li>Both surfaces read existing results without starting evaluations.</li>
+</ul>
+<h3 id="changed_4">Changed<a class="headerlink" href="#changed_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li>All <code>roboflow eval</code> commands now return exit code <code>2</code> for HTTP 401/403
+  access errors (previously <code>1</code>).</li>
+</ul>
+<h2 id="150">1.5.0<a class="headerlink" href="#150" title="Permanent link">&para;</a></h2>
+<h3 id="added_9">Added<a class="headerlink" href="#added_9" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Hosted auto-label support, matching the Roboflow MCP tools:</li>
+<li><code>Workspace.autolabel_models()</code> — list the foundation-model catalog
+    (<code>gpt-6-astra-boxes</code>, <code>sam3-rle</code>, <code>gemini-boxes</code>, ...) with availability,
+    guidance and credits per image.</li>
+<li><code>Project.autolabel_preview(model, image, ontology=...)</code> — free single-image
+    preview to compare models before starting a job. <code>image</code> accepts an HTTPS
+    URL, a local file path or a base64 string.</li>
+<li><code>Project.autolabel(batch_id, model, model_type="foundational" | "roboflow", ...)</code>
+    — start a job over a batch; returns <code>{jobId, annotationJobId}</code>. The
+    <code>ontology</code> is keyed by prompt (<code>{"kitten": "cat", "tabby": "cat"}</code>), so
+    several prompts can share one output class. <code>preserve_existing_annotations=True</code>
+    keeps annotations already on the images (the server default replaces them).</li>
+<li><code>Project.autolabel_job(job_id)</code> / <code>Workspace.autolabel_job(job_id)</code> — poll
+    per-subjob progress.</li>
+<li><code>roboflow autolabel models | preview | start | job</code> CLI commands.
+    <code>start --preserve-existing</code> mirrors the SDK flag; <code>job -p ws/project</code>
+    resolves the workspace the same way <code>start</code> does.</li>
+</ul>
+<h3 id="changed_5">Changed<a class="headerlink" href="#changed_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>HEIC/HEIF decoding is an optional extra: <code>pip install "roboflow[heic]"</code>
+  installs <code>pillow-heif&gt;=1.7.0</code>, and <code>import roboflow</code> registers its Pillow
+  opener when it is installed. The default install no longer depends on
+  <code>pi-heif</code>, which is discontinued upstream: its final release, 1.4.0, bundles
+  libheif 1.23.0, which is affected by the security advisories fixed in libheif
+  1.23.2 and 1.23.3 (including CVE-2026-84383). <code>roboflow</code> no longer registers
+  <code>pi-heif</code> even when it is still installed.</li>
+<li>Uploads and <code>Project.check_valid_image()</code> handle HEIC without the extra.
+    Decoding a local HEIC file, for example with <code>model.predict("photo.heic")</code>,
+    needs it.</li>
+<li>The extra is opt-in because pillow-heif's binary wheels bundle the x265
+    encoder, which makes them GPL-2.0 (#398).</li>
+</ul>
+<h2 id="141">1.4.1<a class="headerlink" href="#141" title="Permanent link">&para;</a></h2>
+<h3 id="added_10">Added<a class="headerlink" href="#added_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Custom train recipes on v2 trainings
+  (<a href="https://github.com/roboflow/roboflow-python/pull/510">#510</a>):</li>
+<li><code>Version.describe_train_recipe(model_type)</code> — fetch the tunable
+    hyperparameter schema, allowed online augmentation/preprocessing steps,
+    and a ready-to-edit recipe <code>template</code> for a model type.</li>
+<li><code>train_recipe</code> on <code>Version.create_training(...)</code> —
+    pass an edited <code>describe_train_recipe</code> template for custom
+    hyperparameters/online augmentation (the server dense-fills omitted
+    defaults). A top-level <code>epochs</code> is folded into the recipe's
+    hyperparameters (the server resolves recipe epochs ahead of the body
+    value). <code>train_recipe</code> requires <code>model_type</code> — recipes are minted per
+    model type, and without one the platform would train the project's
+    default architecture.</li>
+<li><code>roboflow train recipe -p &lt;project&gt; -v &lt;N&gt; -m &lt;model_type&gt;</code> — print the
+    recipe schema and template as JSON.</li>
+<li><code>roboflow train start --train-recipe '&lt;json&gt;'</code> — create the training
+    through the v2 API and print the new <code>trainingId</code>. Accepts inline JSON
+    or a curl-style file reference (<code>--train-recipe @train_recipe.json</code>).</li>
+</ul>
+<h2 id="140">1.4.0<a class="headerlink" href="#140" title="Permanent link">&para;</a></h2>
+<h3 id="added-support-for-multiple-models-per-version">Added — Support for multiple models per version<a class="headerlink" href="#added-support-for-multiple-models-per-version" title="Permanent link">&para;</a></h3>
+<p>A dataset version can now own many trainings, and a training can produce many
+models (e.g. a NAS sweep). New object types expose this:</p>
+<p><strong>SDK (<code>roboflow/core/training.py</code>, <code>roboflow/core/version.py</code>):</strong>
+- <code>Version.trainings()</code> — list the version's training runs as <code>Training</code> objects.
+- <code>Version.models()</code> — every trained model for the version (the union across its
+  trainings), as <code>TrainedModel</code> objects. This is now the canonical way to get a
+  version's models.
+- <code>Version.create_training(speed=, model_type=, checkpoint=, epochs=)</code> — launch a
+  run without blocking, returning a <code>Training</code>.
+- <code>Training</code> — <code>.models</code>, <code>.refresh()</code>, <code>.cancel()</code>, <code>.stop()</code>, plus
+  <code>.training_id</code> / <code>.status</code> / <code>.model_type</code>.
+- <code>TrainedModel</code> — <code>.predict()</code>, <code>.predict_video()</code>, <code>.download()</code>, plus
+  <code>.model_id</code> / <code>.model_type</code> / <code>.metrics</code>. A <code>TrainedModel</code> does everything the
+  old <code>version.model</code> could; you just reach it through <code>version.models()</code>.</p>
+<p><strong>Adapters (<code>roboflow/adapters/rfapi.py</code>):</strong> v2 trainings endpoints —
+<code>list_trainings_for_version</code>, <code>get_training</code>, <code>create_training_v2</code>,
+<code>cancel_training_v2</code>, <code>stop_training_v2</code>, <code>get_model_weights_url</code>.</p>
+<h3 id="added_11">Added<a class="headerlink" href="#added_11" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>workspace.update_image_metadata()</code> and <code>workspace.batch_update_image_metadata()</code>
+  (plus a <code>project.update_image_metadata()</code> convenience alias) — public SDK
+  wrappers for updating metadata and tags on existing images, previously only
+  reachable via the internal <code>rfapi</code> adapter or the CLI. The batch method
+  accepts <code>wait=True</code> to poll the async task until completion and return
+  per-image results.</li>
+<li>Upload raw rf-detr PyTorch-Lightning checkpoints (e.g. <code>checkpoint_best_ema.pth</code>):
+  <code>upload_model</code> detects them and rebuilds a deploy-ready bundle via rf-detr's
+  <code>export_for_roboflow</code> (requires <code>rfdetr&gt;=1.8.0</code>)
+  (<a href="https://github.com/roboflow/roboflow-python/pull/488">#488</a>)</li>
+</ul>
+<h3 id="changed_6">Changed<a class="headerlink" href="#changed_6" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Keypoint detection inference now reports its prediction type correctly
+  (previously mislabeled as classification), fixing rendering/plotting of
+  keypoint predictions.</li>
+</ul>
+<h3 id="deprecated_1">Deprecated<a class="headerlink" href="#deprecated_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>version.model</code> (the singular attribute) is deprecated and emits a
+  <code>DeprecationWarning</code>. It cannot represent a version with multiple models;
+  use <code>version.models()</code> instead.</li>
+</ul>
+<h2 id="1311">1.3.11<a class="headerlink" href="#1311" title="Permanent link">&para;</a></h2>
+<h3 id="added_12">Added<a class="headerlink" href="#added_12" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>roboflow api-key</code> CLI command group and SDK methods to create, list, get,
+  update, protect, and revoke workspace API keys — including scoped keys, folder
+  restrictions, and custom metadata (scoping/metadata require the Advanced API
+  Keys plan feature).</li>
+</ul>
+<h2 id="1310">1.3.10<a class="headerlink" href="#1310" title="Permanent link">&para;</a></h2>
+<h3 id="added_13">Added<a class="headerlink" href="#added_13" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Weight upload support for yolo26-sem semantic segmentation models via
+  <code>version.deploy()</code> and <code>workspace.deploy_model()</code></li>
+</ul>
+<h2 id="139">1.3.9<a class="headerlink" href="#139" title="Permanent link">&para;</a></h2>
+<h3 id="added-model-evaluations-sdk-cli">Added — Model evaluations SDK &amp; CLI<a class="headerlink" href="#added-model-evaluations-sdk-cli" title="Permanent link">&para;</a></h3>
+<p>Wraps the public <code>/{workspace}/model-evals</code> REST surface
+(<a href="https://github.com/roboflow/roboflow/pull/11636">roboflow/roboflow#11636</a>)
+so users can read evaluation results — mAP, confidence sweep, per-class
+performance, confusion matrix, vector clusters, per-image stats,
+recommendations — from Python and from the CLI without hitting the API
+directly. Companion docs:
+<a href="https://github.com/roboflow/roboflow-dev-reference/pull/18">roboflow-dev-reference#18</a>.</p>
+<p><strong>SDK (<code>roboflow/core/model_eval.py</code>):</strong>
+- <code>Workspace.evals(project=None, version=None, model=None, status=None, limit=None)</code> — list evals as <code>ModelEval</code> instances pre-populated with metadata from the list response.
+- <code>Workspace.eval(eval_id)</code> — fetch a single eval (returns a <code>ModelEval</code> with <code>.summary</code> populated when status is <code>done</code>).
+- <code>ModelEval.refresh()</code> — re-fetch the eval header.
+- <code>ModelEval.map_results()</code>, <code>.confidence_sweep()</code>, <code>.performance_by_class(split=None)</code>, <code>.confusion_matrix(split=None, confidence=None)</code>, <code>.vector_analysis(confidence=None)</code>, <code>.image_predictions(split=None, confidence=None, limit=None, offset=None)</code>, <code>.recommendations()</code> — one method per panel; each returns the raw JSON dict.</p>
+<p><strong>CLI (<code>roboflow/cli/handlers/eval.py</code>):</strong>
+- <code>roboflow eval list [--project P] [--version V] [--model M] [--status S] [--limit N]</code>
+- <code>roboflow eval get &lt;eval_id&gt;</code>
+- <code>roboflow eval map-results &lt;eval_id&gt;</code>
+- <code>roboflow eval confidence-sweep &lt;eval_id&gt;</code>
+- <code>roboflow eval performance-by-class &lt;eval_id&gt; [--split S]</code>
+- <code>roboflow eval confusion-matrix &lt;eval_id&gt; [--split S] [--confidence N]</code>
+- <code>roboflow eval vector-analysis &lt;eval_id&gt; [--confidence N]</code>
+- <code>roboflow eval image-predictions &lt;eval_id&gt; [--split S] [--confidence N] [--limit N] [--offset N]</code>
+- <code>roboflow eval recommendations &lt;eval_id&gt;</code></p>
+<p>Exit codes are stable per error class so shell scripts and AI agents can
+react without parsing message strings: <code>3</code> for <code>model_eval_not_found</code>
+(404), <code>4</code> for <code>model_eval_not_done</code> (409), <code>5</code> for <code>invalid_split</code> /
+<code>invalid_confidence</code> (400). Every command supports <code>--json</code> for
+structured output.</p>
+<p><strong>Low-level (<code>roboflow.adapters.rfapi</code>):</strong>
+- <code>list_model_evals</code>, <code>get_model_eval</code>, <code>get_model_eval_map_results</code>, <code>get_model_eval_confidence_sweep</code>, <code>get_model_eval_performance_by_class</code>, <code>get_model_eval_confusion_matrix</code>, <code>get_model_eval_vector_analysis</code>, <code>get_model_eval_image_predictions</code>, <code>get_model_eval_recommendations</code>.
+- New typed exceptions <code>ModelEvalNotFoundError</code>, <code>ModelEvalNotDoneError</code>, <code>InvalidSplitError</code>, <code>InvalidConfidenceError</code> (all subclasses of <code>RoboflowError</code>) so callers can distinguish "eval doesn't exist" from "eval still running" from "bad argument" without parsing strings.</p>
+<p>The endpoints require the <code>model-eval:read</code> scope. The base URL is
+configurable via <code>API_URL</code> (set to <code>https://localapi.roboflow.one</code> to
+test against a local API server).</p>
+<h3 id="fixed_5">Fixed<a class="headerlink" href="#fixed_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>rf-detr model upload: accept checkpoints whose <code>args</code> is a plain dict (e.g. EMA checkpoints) when extracting class names, instead of raising <code>TypeError</code> from <code>vars()</code>.</li>
+</ul>
+<h3 id="changed_7">Changed<a class="headerlink" href="#changed_7" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Pin <code>typer&lt;0.26</code> and declare <code>click</code> explicitly: typer 0.26 vendors its own click and drops the external dependency, which broke the CLI and its type checks.</li>
+</ul>
+<h2 id="137">1.3.7<a class="headerlink" href="#137" title="Permanent link">&para;</a></h2>
+<h3 id="added-soft-delete-trash-support">Added — Soft-delete / Trash support<a class="headerlink" href="#added-soft-delete-trash-support" title="Permanent link">&para;</a></h3>
+<p>Mirrors the soft-delete and Trash features added to the Roboflow web app
+(<a href="https://github.com/roboflow/roboflow/pull/11131">roboflow/roboflow#11131</a>).
+Deleting a project, version, or workflow now moves it to Trash with a
+30-day retention window (and cancels any in-flight training jobs); items
+can be restored within that window. Companion docs:
+<a href="https://github.com/roboflow/roboflow-dev-reference/pull/5">roboflow-dev-reference#5</a>.</p>
+<p><strong>SDK (<code>roboflow/</code>):</strong>
+- <code>Project.delete()</code> / <code>Project.restore()</code> — soft-delete and restore by slug.
+- <code>Version.delete()</code> / <code>Version.restore()</code> — same shape on a version handle.
+- <code>Workspace.trash()</code> — list everything currently in a workspace's Trash, grouped by <code>projects</code> / <code>versions</code> / <code>workflows</code>.
+- <code>Workspace.restore_from_trash(item_type, item_id, parent_id=None)</code> — restore an item by id when you don't have a live SDK handle (or for workflows, which don't have a first-class object yet).</p>
+<p><strong>CLI (<code>roboflow/cli/</code>):</strong>
+- <code>roboflow project delete</code> / <code>roboflow project restore</code>
+- <code>roboflow version delete</code> / <code>roboflow version restore</code>
+- <code>roboflow workflow delete</code> / <code>roboflow workflow restore</code>
+- <code>roboflow trash list</code></p>
+<p>Destructive commands prompt for confirmation interactively and accept
+<code>--yes</code> / <code>-y</code> for scripted use. Every command supports <code>--json</code> for
+structured output and emits actionable error hints with stable exit codes.</p>
+<p><strong>Low-level (<code>roboflow.adapters.rfapi</code>):</strong>
+- <code>delete_project</code>, <code>delete_version</code>, <code>delete_workflow</code>, <code>list_trash</code>, <code>restore_trash_item</code>.
+- <code>RoboflowError</code> messages now extract the <code>error</code> field from JSON response bodies (e.g. "Not authorized to view trash") instead of the raw response text.</p>
+<p><strong>Permanent deletion is intentionally web-UI-only.</strong> Emptying Trash or
+immediately deleting a single Trash item destroys data irrecoverably, so
+those actions are not exposed on the SDK or CLI — they live only in the
+Roboflow app's Trash view, which has an explicit confirmation dialog.
+Items left in Trash are cleaned up automatically after 30 days.</p>
+<h3 id="fixed-workflows-created-via-sdkcli-now-execute-successfully">Fixed — Workflows created via SDK/CLI now execute successfully<a class="headerlink" href="#fixed-workflows-created-via-sdkcli-now-execute-successfully" title="Permanent link">&para;</a></h3>
+<p><code>Workspace.create_workflow()</code> and <code>roboflow workflow create --definition</code>
+auto-wrap bare workflow definitions in <code>{"specification": ...}</code> before
+POSTing to the backend, matching what the web app does
+(<a href="https://github.com/roboflow/roboflow-python/pull/460">#460</a>). Previously,
+the user-facing flat shape (<code>{version, inputs, steps, outputs}</code>) was sent
+verbatim, so <code>POST /infer/workflows/...</code> against the resulting workflow
+returned <code>HTTP 502</code> with <code>MalformedWorkflowResponseError: Workflow
+specification not found in Roboflow API response</code>.</p>
+<p>Workflows already wrapped (top-level <code>specification</code> key) are passed
+through unchanged. Non-workflow dicts and non-JSON strings are also
+passed through verbatim so custom payloads aren't second-guessed.</p>
+<blockquote>
+<p><strong>Note:</strong> workflows that were stored with the bare shape <em>before</em> this
+fix will still 502 until re-saved. Run <code>roboflow workflow update
+&lt;url&gt; --definition &lt;file&gt;</code> once per affected workflow to migrate.</p>
+</blockquote>
+<h3 id="changed-image-upload-no-longer-re-encodes-images">Changed — Image upload no longer re-encodes images<a class="headerlink" href="#changed-image-upload-no-longer-re-encodes-images" title="Permanent link">&para;</a></h3>
+<p><code>upload_image</code> now uploads original image bytes instead of re-encoding to
+JPEG client-side (<a href="https://github.com/roboflow/roboflow-python/pull/464">#464</a>).</p>
+<h3 id="backward-compatibility">Backward compatibility<a class="headerlink" href="#backward-compatibility" title="Permanent link">&para;</a></h3>
+<p>Purely additive on the public API surface. The new endpoints require
+<code>project:update</code>, <code>version:update</code>, or <code>workflow:update</code> scopes — most
+existing keys already have these.</p>
+<h2 id="1150">1.1.50<a class="headerlink" href="#1150" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Added support for Palligema2 model uploads via <code>upload_model</code> command with the following model types:</li>
+<li><code>paligemma2-3b-pt-224</code></li>
+<li><code>paligemma2-3b-pt-448</code></li>
+<li><code>paligemma2-3b-pt-896</code></li>
+</ul>
+
+
+
+
+
+
+
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Roboflow 2023. All rights reserved.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/roboflow" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.youtube.com/roboflow" target="_blank" rel="noopener" title="www.youtube.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M549.7 124.1c-6.2-23.7-24.8-42.3-48.3-48.6C458.9 64 288.1 64 288.1 64S117.3 64 74.7 75.5c-23.5 6.3-42 24.9-48.3 48.6C15 167 15 256.4 15 256.4s0 89.4 11.4 132.3c6.3 23.6 24.8 41.5 48.3 47.8C117.3 448 288.1 448 288.1 448s170.8 0 213.4-11.5c23.5-6.3 42-24.2 48.3-47.8 11.4-42.9 11.4-132.3 11.4-132.3s0-89.4-11.4-132.3zM232.2 337.6V175.2l142.7 81.2z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.linkedin.com/company/roboflow-ai/mycompany/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3M135.4 416H69V202.2h66.5V416zM102.2 96a38.5 38.5 0 1 1 0 77 38.5 38.5 0 1 1 0-77m282.1 320h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://twitter.com/roboflow" target="_blank" rel="noopener" title="twitter.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M459.4 151.7c.3 4.5.3 9.1.3 13.6 0 138.7-105.6 298.6-298.6 298.6-59.5 0-114.7-17.2-161.1-47.1 8.4 1 16.6 1.3 25.3 1.3 49.1 0 94.2-16.6 130.3-44.8-46.1-1-84.8-31.2-98.1-72.8 6.5 1 13 1.6 19.8 1.6 9.4 0 18.8-1.3 27.6-3.6-48.1-9.7-84.1-52-84.1-103v-1.3c14 7.8 30.2 12.7 47.4 13.3-28.3-18.8-46.8-51-46.8-87.4 0-19.5 5.2-37.4 14.3-53C87.4 130.8 165 172.4 252.1 176.9c-1.6-7.8-2.6-15.9-2.6-24C249.5 95.1 296.3 48 354.4 48c30.2 0 57.5 12.7 76.7 33.1 23.7-4.5 46.5-13.3 66.6-25.3-7.8 24.4-24.4 44.8-46.1 57.8 21.1-2.3 41.6-8.1 60.4-16.2-14.3 20.8-32.2 39.3-52.6 54.3"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
