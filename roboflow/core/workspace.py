@@ -21,6 +21,7 @@ from roboflow.util import http
 from roboflow.util.redact import redact_api_key
 
 if TYPE_CHECKING:
+    from roboflow.core.cloud_streaming import CloudStreamingClient
     from roboflow.core.custom_blocks import CustomBlocks
     from roboflow.core.device import Device
     from roboflow.core.model_eval import ModelEval
@@ -52,6 +53,13 @@ class Workspace:
 
         else:
             raise ValueError("A valid API key must be provided.")
+
+    @property
+    def cloud_streaming(self) -> CloudStreamingClient:
+        """Manage this workspace's Cloud Streaming sources, jobs and results."""
+        from roboflow.core.cloud_streaming import CloudStreamingClient
+
+        return CloudStreamingClient(api_key=self.__api_key, workspace=self.url)
 
     def list_projects(self):
         """
