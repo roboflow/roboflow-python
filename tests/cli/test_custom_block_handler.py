@@ -13,6 +13,34 @@ from roboflow.core.custom_blocks import CustomBlocks
 
 class TestCustomBlocks(unittest.TestCase):
     @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_imported_binding_survives_sdk_read_and_cli_save(self, request):
+        block = str(uuid4())
+        binding = {
+            "type": "DynamicInputDefinition",
+            "selector_types": ["input_parameter"],
+            "selector_data_kind": {"input_parameter": ["integer"]},
+            "value_types": ["integer"],
+            "has_default_value": True,
+            "default_value": 0,
+        }
+        definition = {
+            "name": "Counter",
+            "description": "",
+            "inputs": [{"name": "count", "kinds": ["integer"], "binding": binding}],
+            "outputs": [{"name": "total", "kinds": ["integer"]}],
+            "code": 'def run(self, count) -> BlockResult:\n    return {"total": count}',
+            "accepts_batch_input": False,
+            "accepts_empty_values": True,
+        }
+        request.return_value = Mock(status_code=200, json=lambda: {"definition": definition})
+        published = CustomBlocks("test-token", "line-a").get(block, version=1)
+        body = {"definition": published["definition"], "expectedVersion": 1, "expectedDraftId": None}
+        command = ["--json", "--workspace", "line-a", "--api-key", "test-token", "custom-block"]
+        result = CliRunner().invoke(app, command + ["save-draft", block, "--body", "-"], input=json.dumps(body))
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(request.call_args.kwargs["json"]["definition"], definition)
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
     def test_folder_access_and_confirmed_move(self, request):
         runner = CliRunner()
         cmd = ["--workspace", "line-a", "--api-key", "test-token", "--json", "custom-block"]
