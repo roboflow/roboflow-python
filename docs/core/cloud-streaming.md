@@ -59,6 +59,8 @@ A job can queue or wait for a camera. Inspect `streams.get_cloud_video_job(job_i
 
 Use this when you want JSON results pushed to your application. Install the optional client with `pip install "websockets>=14"`. Set `ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE` (workspace URL slug) and `ROBOFLOW_JOB_ID` for an **already running** job. The preview above cancels its job when it exits.
 
+A single-camera job returns outputs directly in `result`. A multi-camera job returns one entry per camera in `result["sources"]`. The example prints each camera's ID and outputs, skipping cameras that had no new frame in that pass.
+
 This example opens one connection. It uses the workspace key to request a grant and sends only the short-lived results token to the processor. Keep the token and feed URL private.
 
 ```python
@@ -88,7 +90,13 @@ else:
         for message in feed:
             event = json.loads(message)
             if event["type"] == "result":
-                print(event["seq"], event["result"]["outputs"])
+                result = event["result"]
+                if "sources" in result:
+                    for source in result["sources"]:
+                        if source is not None:
+                            print(event["seq"], source["sourceId"], source["outputs"])
+                else:
+                    print(event["seq"], result["outputs"])
             elif event["type"] == "gap":
                 print("Missed sequences", event["fromSeq"], event["toSeq"])
             elif event["type"] == "end":
