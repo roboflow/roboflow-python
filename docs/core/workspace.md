@@ -1,5 +1,26 @@
 :::roboflow.core.workspace
 
+## List projects and dataset versions
+
+Use `workspace.projects()` for a list of project ID strings. To read each
+project's name and type as well, iterate over `workspace.project_list`.
+
+```python
+for project_info in workspace.project_list:
+    print(project_info["id"], project_info["name"], project_info["type"])
+```
+
+To read version metadata for a project, use `get_version_information()`.
+
+```python
+project = workspace.project("PROJECT_SLUG")
+for version_info in project.get_version_information():
+    print(version_info["id"])
+```
+
+`workspace.list_projects()` and `project.list_versions()` print their listings
+and return `None`.
+
 ## Search Workflow Eval Dataset Cases
 
 ```python
