@@ -4,7 +4,9 @@ Use `workspace.cloud_streaming` to run a Workflow or model on a live camera, con
 
 ## Find a camera
 
-Install with `pip install roboflow`. Keep a workspace API key in `ROBOFLOW_API_KEY` on your server. The following example needs `video-inference-job:read`, `video-inference-job:create`, `workflow:read` and `model:infer`. Set `ROBOFLOW_REGION=eu` before importing the SDK for an EU workspace.
+Install or upgrade the SDK with `pip install --upgrade roboflow`. If you use the slim package, run `pip install --upgrade roboflow-slim` instead. The PyPI release of `roboflow` 1.7.5 does not include `workspace.cloud_streaming`. If the attribute is still missing after you upgrade, follow the [HTTP quickstart](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/quickstart#http-api).
+
+Keep a workspace API key in `ROBOFLOW_API_KEY` on your server. The following example needs `video-inference-job:read`, `video-inference-job:create`, `workflow:read` and `model:infer`. Set `ROBOFLOW_REGION=eu` before importing the SDK for an EU workspace.
 
 ```python
 import os
@@ -110,7 +112,9 @@ For continuous consumption, subscribe again after any disconnect, even if no `en
 
 ## Groups, schedules and recordings
 
-A group job processes sources in their group order. Choose a compatible Workflow and review [multi-camera billing and limits](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/multi-camera-quickstart) before starting it. To schedule an existing deployment, pass a schedule object. Passing `{"schedule": None}` removes the schedule and allows continuous processing.
+To run multiple cameras together, choose live cameras that belong to your workspace. Shared public cameras, uploaded video files and temporary camera sessions are ineligible, even if they appear in `list_cloud_video_sources()`. A group job processes cameras in group order. Review [multi-camera billing and limits](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/multi-camera-quickstart) before starting it.
+
+To schedule an existing deployment, pass a schedule object. Passing `{"schedule": None}` removes the schedule and allows continuous processing.
 
 ```python
 streams.set_cloud_video_job_schedule("DEPLOYMENT_JOB_ID", {
