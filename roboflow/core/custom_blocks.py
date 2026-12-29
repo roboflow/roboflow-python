@@ -96,15 +96,30 @@ class CustomBlocks:
         """Read private run summaries at version and draftId."""
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/runs/list", body=body)
 
+    def _run_suite(self, block_id: str, suffix: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute each single-use page once, preserving the caller's revision and case selection."""
+        results = []
+        payload = body
+        for _ in range(50):  # At most 50 cases, with at least one case per page.
+            page = api.request(self._key, self._workspace, block_id=block_id, suffix=suffix, body=payload)
+            if suffix == "/runs":
+                results.extend(page.get("results", []))
+            if "continuation" not in page:
+                if suffix == "/runs":
+                    page["results"] = results
+                return page
+            payload = {**body, "continuation": page["continuation"]}
+        raise ValueError("Unexpected number of Custom Block test pages. Check run history before retrying.")
+
     def run_tests(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Run saved cases on Serverless with version, draftId and optional testIds. Set
         includeOutputs to inspect results."""
-        return api.request(self._key, self._workspace, block_id=block_id, suffix="/runs", body=body)
+        return self._run_suite(block_id, "/runs", body)
 
     def check(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Check all visible cases on Serverless for version and draftId before publishing. Review
         the returned checkId and cases."""
-        return api.request(self._key, self._workspace, block_id=block_id, suffix="/checks", body=body)
+        return self._run_suite(block_id, "/checks", body)
 
     def review_images(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Ask Agent to select or compare inline images with version 0, draftId, intent and

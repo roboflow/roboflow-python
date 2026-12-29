@@ -13,6 +13,21 @@ from roboflow.core.custom_blocks import CustomBlocks
 
 class TestCustomBlocks(unittest.TestCase):
     @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_cli_follows_run_pages_once_and_returns_all_results(self, request):
+        token = str(uuid4())
+        request.side_effect = [
+            Mock(status_code=200, json=lambda: {"results": [{"id": "a"}], "continuation": token}),
+            Mock(status_code=200, json=lambda: {"results": [{"id": "b"}], "run": {"scope": "all"}}),
+        ]
+        body = {"version": 1, "draftId": None, "includeOutputs": True}
+        command = ["--json", "--workspace", "line-a", "--api-key", "test-token", "custom-block"]
+        args = command + ["run-tests", str(uuid4()), "--body", json.dumps(body)]
+        result = CliRunner().invoke(app, args)
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual([c.kwargs["json"] for c in request.call_args_list], [body, {**body, "continuation": token}])
+        self.assertEqual(json.loads(result.stdout)["results"], [{"id": "a"}, {"id": "b"}])
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
     def test_imported_binding_survives_sdk_read_and_cli_save(self, request):
         block = str(uuid4())
         binding = {
