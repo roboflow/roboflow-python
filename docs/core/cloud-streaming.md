@@ -4,7 +4,7 @@ Use `workspace.cloud_streaming` to run a Workflow or model on a live camera, con
 
 ## Find a camera
 
-Install or upgrade the SDK with `pip install --upgrade roboflow`. If you use the slim package, run `pip install --upgrade roboflow-slim` instead. The PyPI release of `roboflow` 1.7.5 does not include `workspace.cloud_streaming`. If the attribute is still missing after you upgrade, follow the [HTTP quickstart](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/quickstart#http-api).
+Install or upgrade the SDK with `pip install --upgrade roboflow`. If you use the slim package, run `pip install --upgrade roboflow-slim` instead. Cloud Streaming requires version 1.8.0 or later of either package. If the attribute is still missing after you upgrade, follow the [HTTP quickstart](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/quickstart#http-api).
 
 Keep a workspace API key in `ROBOFLOW_API_KEY` on your server. The following example needs `video-inference-job:read`, `video-inference-job:create`, `workflow:read` and `model:infer`. Set `ROBOFLOW_REGION=eu` before importing the SDK for an EU workspace.
 
