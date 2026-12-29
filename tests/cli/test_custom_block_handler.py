@@ -13,6 +13,27 @@ from roboflow.core.custom_blocks import CustomBlocks
 
 class TestCustomBlocks(unittest.TestCase):
     @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_folder_access_and_confirmed_move(self, request):
+        runner = CliRunner()
+        cmd = ["--workspace", "line-a", "--api-key", "test-token", "--json", "custom-block"]
+        request.return_value = Mock(status_code=200, json=lambda: {"canPublish": False})
+        result = runner.invoke(app, cmd + ["access", "--folder-id", "QaA"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(request.call_args.kwargs["params"], {"folderId": "QaA"})
+        self.assertFalse(json.loads(result.stdout)["canPublish"])
+        block = str(uuid4())
+        body = {"expectedVersion": 1, "expectedFolderId": "QaA", "folderId": None}
+        args = cmd + ["move", block, "--body", json.dumps(body)]
+        self.assertNotEqual(runner.invoke(app, args).exit_code, 0)
+        request.assert_called_once()
+        request.return_value = Mock(status_code=204)
+        result = runner.invoke(app, args + ["--yes"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertTrue(request.call_args.args[1].endswith(f"/{block}/move"))
+        self.assertEqual(request.call_args.kwargs["json"], body)
+        self.assertEqual(json.loads(result.stdout), {})
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
     def test_draft_and_published_revisions(self, request):
         client = CustomBlocks("test-token", "line-a")
         block = str(uuid4())

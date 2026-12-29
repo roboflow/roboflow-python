@@ -26,7 +26,7 @@ def request(
     url = f"{API_URL.rstrip('/')}/{quote(workspace, safe='')}/custom-blocks"
     if block_id is not None:
         url += "/" + str(UUID(block_id))
-    query = {k: str(v).lower() for k, v in (params or {}).items() if v is not None}
+    query = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in (params or {}).items() if v is not None}
     response = http.request(
         "GET" if body is None else "POST",
         url + suffix,

@@ -24,6 +24,10 @@ class CustomBlocks:
             self._key, self._workspace, params={"publishedOnly": published_only, "archivedOnly": archived_only}
         )
 
+    def access(self, *, folder_id: Optional[str] = None) -> Dict[str, Any]:
+        """Check this credential's permissions in the workspace library or a specific folder."""
+        return api.request(self._key, self._workspace, suffix="/access", params={"folderId": folder_id})
+
     def sources(self) -> Dict[str, Any]:
         """List eligible Workflows and inline Python steps for promotion."""
         return api.request(self._key, self._workspace, suffix="/sources")
@@ -42,7 +46,7 @@ class CustomBlocks:
 
     def save_draft(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Create or update a private draft with definition, expectedVersion, expectedDraftId and
-        optional sourceWorkflowId."""
+        optional folderId or sourceWorkflowId. Promotion inherits the source folder."""
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/draft", body=body)
 
     def discard_draft(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -54,6 +58,14 @@ class CustomBlocks:
         """Publish the reviewed draft with definition, expectedVersion, expectedDraftId, optional
         checkId, changeNote and acknowledged."""
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/publish", body=body)
+
+    def move(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Move a published block with expectedVersion, expectedFolderId and folderId.
+
+        Pass None for the workspace library. Releases and shared tests move together.
+        Existing Workflow pins retain their embedded code.
+        """
+        return api.request(self._key, self._workspace, block_id=block_id, suffix="/move", body=body)
 
     def archive(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Archive a published block at expectedVersion. Existing pins keep working."""

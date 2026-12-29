@@ -38,8 +38,8 @@ def _invoke(args: Any, action: Callable[..., Any], prompt: Optional[str] = None)
         hint = {
             401: "Check your API key or run 'roboflow auth login'.",
             403: "Check Custom Blocks access, key scopes and workspace permissions.",
-            404: "Check the workspace, block UUID and draft credential.",
-            409: "Refresh the block and test revisions, then review the changes.",
+            404: "Check key scopes, folder access, the block UUID and draft credential.",
+            409: "Refresh the block location and revisions, then review the changes.",
         }.get(status, "Check the Custom Block request and try again.")
         output_error(args, str(exc), hint=hint, exit_code=2 if status in (401, 403) else 3 if status == 404 else 1)
         return
@@ -59,6 +59,15 @@ def list_blocks(ctx: typer.Context, published_only: bool = False, archived_only:
     """List visible blocks. Optional publishedOnly or archivedOnly boolean."""
     args = ctx_to_args(ctx)
     _invoke(args, lambda client: client.list(published_only=published_only, archived_only=archived_only))
+
+
+@custom_block_app.command("access")
+def access(
+    ctx: typer.Context,
+    folder_id: Annotated[Optional[str], typer.Option(help="Folder ID. Omit for the workspace library.")] = None,
+) -> None:
+    """Show what this credential can do in a library."""
+    _invoke(ctx_to_args(ctx), lambda client: client.access(folder_id=folder_id))
 
 
 @custom_block_app.command("sources")
@@ -96,7 +105,7 @@ def history(ctx: typer.Context, block_id: BlockId) -> None:
 @custom_block_app.command("save-draft")
 def save_draft(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
     """Create or update a private draft with definition, expectedVersion, expectedDraftId and
-    optional sourceWorkflowId."""
+    optional folderId or sourceWorkflowId. Promotion inherits the source folder."""
     args = ctx_to_args(ctx)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.save_draft(block_id, payload))
@@ -118,6 +127,15 @@ def publish(ctx: typer.Context, block_id: BlockId, body: Body, yes: Yes = False)
     args = ctx_to_args(ctx, yes=yes)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.publish(block_id, payload), "Publish Custom Block?")
+
+
+@custom_block_app.command("move")
+def move(ctx: typer.Context, block_id: BlockId, body: Body, yes: Yes = False) -> None:
+    """Move all versions and shared tests. Supply expectedVersion, expectedFolderId and folderId.
+    Use null for the workspace library. Existing Workflow pins keep their code."""
+    args = ctx_to_args(ctx, yes=yes)
+    payload = load_object(args, body)
+    _invoke(args, lambda client: client.move(block_id, payload), "Move this block and change who can access it?")
 
 
 @custom_block_app.command("archive")

@@ -535,12 +535,20 @@ Use a workspace-wide credential. A workspace API key owns its private drafts.
 Review the check report before publishing. Running tests executes Python on Serverless.
 
 ```bash
+roboflow folder list --json
+roboflow custom-block access --folder-id "$FOLDER_ID" --json
 roboflow custom-block list --json
 roboflow custom-block get "$BLOCK_ID" --block-version 1 --json
 roboflow custom-block run-tests "$BLOCK_ID" --body '{"version":1,"draftId":null}' --json
 roboflow custom-block check "$BLOCK_ID" --body @draft-target.json --json
 roboflow custom-block preview-video "$BLOCK_ID" --body @clip.json --json
 ```
+
+Use `folderId` in the draft body to create a block in a folder. To move a published
+block, review `usage` and check access in both libraries. Run
+`roboflow custom-block move "$BLOCK_ID" --body @move.json --yes --json` with
+`expectedVersion`, `expectedFolderId` and `folderId`. Use `null` for the workspace
+library. Existing pins keep their embedded code.
 
 See the [Custom Block library](https://docs.roboflow.com/workflows/build/custom-block-library) for request fields and version upgrades.
 
