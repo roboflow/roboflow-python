@@ -52,9 +52,53 @@ A job can queue or wait for a camera. Inspect `streams.get_cloud_video_job(job_i
 ## Live results and video
 
 - `iter_live_results(job_id, after=last_seq)` reads recent results over HTTPS from the subscription's polling feed. It refreshes expired grants, resets sequence numbers on execution changes and signals missed results with a gap. A restart can reuse sequence numbers. The iterator follows a successor job reported by the platform and resets its cursor.
-- For a WebSocket client, obtain a grant with `subscribe_cloud_video_job_results(job_id)` and follow [Live Results](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/live-results). Use a Workflow sink for durable storage.
 - For video, select an image output from the Workflow interface, call `watch_cloud_video_job(job_id, {"output": "YOUR_IMAGE_OUTPUT"})` on a running job and open its `whepUrl` with a WHEP player. Renew every 30 seconds. Keep grants and URLs private. For a temporary WHIP source, renew the separate owner lease with `hold_cloud_preview_job(job_id)` at least once per minute.
 - For continuous processing, choose `"purpose": "deployment"` on a persistent camera. Closing the viewer or exiting Python leaves the job running and billable. Call `cancel_cloud_video_job(job_id)` explicitly to stop.
+
+### Read live results over a WebSocket
+
+Use this when you want JSON results pushed to your application. Install the optional client with `pip install "websockets>=14"`. Set `ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE` (workspace URL slug) and `ROBOFLOW_JOB_ID` for an **already running** job. The preview above cancels its job when it exits.
+
+This example opens one connection. It uses the workspace key to request a grant and sends only the short-lived results token to the processor. Keep the token and feed URL private.
+
+```python
+import json
+import os
+from urllib.parse import urlsplit
+
+from roboflow import Roboflow
+from websockets.sync.client import connect
+
+rf = Roboflow(api_key=os.environ["ROBOFLOW_API_KEY"])
+streams = rf.workspace(os.environ["ROBOFLOW_WORKSPACE"]).cloud_streaming
+job_id = os.environ["ROBOFLOW_JOB_ID"]
+grant = streams.subscribe_cloud_video_job_results(job_id)
+
+if grant["ended"]:
+    print("Job ended. Successor job ID:", grant.get("successorJobId"))
+elif "retryAfterSeconds" in grant:
+    print("Subscribe again in", grant["retryAfterSeconds"], "seconds")
+else:
+    url = urlsplit(grant["eventsUrl"])
+    if url.scheme != "wss" or not url.hostname or url.username is not None:
+        raise ValueError("Expected a secure results WebSocket")
+
+    headers = {"Authorization": f"Bearer {grant['accessToken']}"}
+    with connect(grant["eventsUrl"], additional_headers=headers) as feed:
+        for message in feed:
+            event = json.loads(message)
+            if event["type"] == "result":
+                print(event["seq"], event["result"]["outputs"])
+            elif event["type"] == "gap":
+                print("Missed sequences", event["fromSeq"], event["toSeq"])
+            elif event["type"] == "end":
+                print("Feed ended", event["reason"])
+                break
+```
+
+Press Ctrl+C to disconnect. The job keeps running. Images appear as `image_ref` placeholders in JSON. Use the video grant above for playback.
+
+For continuous consumption, subscribe again after any disconnect, even if no `end` message arrived. Follow `successorJobId` when present. Resume with `after` set to the last received sequence only for the same job and execution generation. Reset it on replacement or restart. See [Live Results](https://docs.roboflow.com/deployment/roboflow-cloud/cloud-streaming/live-results) for backoff and replay limits. Use a Workflow sink for durable storage.
 
 ## Groups, schedules and recordings
 
