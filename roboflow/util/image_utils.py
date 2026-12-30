@@ -111,6 +111,29 @@ def open_local_prediction_image(image_path: str) -> Iterator[Image.Image]:
                 yield oriented
 
 
+def _prediction_array(image):
+    """Map unsigned 16-bit grayscale samples to their high byte for upload."""
+    import numpy as np
+
+    if image.ndim == 2 and image.dtype.type is np.uint16:
+        return (image >> 8).astype(np.uint8)
+    return image
+
+
+@contextmanager
+def _open_prediction_upload(image_path: str) -> Iterator[Image.Image]:
+    """Scale 16-bit grayscale before RGB conversion or JPEG encoding."""
+    with open_local_prediction_image(image_path) as image:
+        # Older Pillow versions decode 16-bit grayscale PNGs as mode I.
+        if image.mode in ("I;16", "I;16L", "I;16B", "I;16N") or (image.format == "PNG" and image.mode == "I"):
+            import numpy as np
+
+            with Image.fromarray(_prediction_array(np.asarray(image, dtype=np.uint16))) as scaled:
+                yield scaled
+        else:
+            yield image
+
+
 def load_local_prediction_bgr(image_path):
     """Use the upload decoder for EXIF-transformed pixels and the usual OpenCV path otherwise."""
     import cv2
