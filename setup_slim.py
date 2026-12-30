@@ -26,7 +26,7 @@ setuptools.setup(
     long_description_content_type="text/markdown",
     url="https://github.com/roboflow-ai/roboflow-python",
     install_requires=install_requires,
-    packages=find_packages(exclude=("tests",)),
+    packages=find_packages(exclude=("tests", "tests.*")),
     extras_require={
         "dev": [
             "mypy",
