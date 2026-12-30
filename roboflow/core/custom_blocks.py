@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from requests.exceptions import RequestException
+from requests.exceptions import RequestException, Timeout
 
 from roboflow.adapters import customblocksapi as api
 from roboflow.adapters.rfapi import RoboflowError
@@ -108,6 +108,11 @@ class CustomBlocks:
                 page = api.request(self._key, self._workspace, block_id=block_id, suffix=suffix, body=payload)
             except (RoboflowError, RequestException) as error:
                 if "continuation" not in payload:
+                    if isinstance(error, Timeout):
+                        raise RoboflowError(
+                            "The test request timed out. Serverless may have run cases. "
+                            "Check history before retrying. Repeating cases uses credits."
+                        ) from error
                     raise
                 reason = str(error) if isinstance(error, RoboflowError) else "No response from the test service."
                 raise RoboflowError(

@@ -12,6 +12,22 @@ from roboflow.core.custom_blocks import CustomBlocks
 
 
 class TestCustomBlocks(unittest.TestCase):
+    @patch("requests.sessions.Session.send")
+    def test_invalid_header_never_prints_key(self, send):
+        for flags in ([], ["--json"]):
+            with self.subTest(flags=flags):
+                result = CliRunner().invoke(
+                    app,
+                    [*flags, "--workspace", "line-a", "custom-block", "list"],
+                    env={"ROBOFLOW_API_KEY": "dummy-malformed-key\r\n"},
+                )
+                self.assertEqual(result.exit_code, 2)
+                self.assertNotIn("dummy-malformed-key", result.output + result.stderr)
+                self.assertIn("line breaks", result.stderr)
+                if flags:
+                    self.assertIn("hint", json.loads(result.stderr)["error"])
+        send.assert_not_called()
+
     @patch("roboflow.adapters.customblocksapi.http.request")
     def test_cli_follows_run_pages_once_and_returns_all_results(self, request):
         token = str(uuid4())
@@ -41,19 +57,21 @@ class TestCustomBlocks(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
 
     @patch("roboflow.adapters.customblocksapi.http.request")
-    def test_cli_warns_on_timeout_after_first_page(self, request):
+    def test_cli_warns_on_timeout_on_any_page(self, request):
         from requests.exceptions import Timeout
 
-        request.side_effect = [
-            Mock(status_code=200, json=lambda: {"continuation": str(uuid4())}),
-            Timeout("private transport details"),
-        ]
         args = ["--json", "--workspace", "line-a", "--api-key", "test-token", "custom-block"]
-        result = CliRunner().invoke(app, args + ["run-tests", str(uuid4()), "--body", '{"version":1,"draftId":null}'])
-        self.assertNotEqual(result.exit_code, 0)
-        self.assertIn("credits", result.stderr)
-        self.assertNotIn("private transport", result.stderr)
-        self.assertEqual(request.call_count, 2)
+        for pages in ([], [Mock(status_code=200, json=lambda: {"continuation": str(uuid4())})]):
+            with self.subTest(completed_pages=len(pages)):
+                request.reset_mock()
+                request.side_effect = [*pages, Timeout("private transport details")]
+                result = CliRunner().invoke(
+                    app, args + ["run-tests", str(uuid4()), "--body", '{"version":1,"draftId":null}']
+                )
+                self.assertNotEqual(result.exit_code, 0)
+                self.assertIn("credits", result.stderr)
+                self.assertNotIn("private transport", result.stderr)
+                self.assertEqual(request.call_count, len(pages) + 1)
 
     @patch("roboflow.adapters.customblocksapi.http.request")
     def test_imported_binding_survives_sdk_read_and_cli_save(self, request):

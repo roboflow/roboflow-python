@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Callable, Optional
 
 import typer
+from requests.exceptions import InvalidHeader, RequestException
 
 from roboflow.cli._compat import SortedGroup, ctx_to_args
 from roboflow.cli._json_input import load_object
@@ -42,6 +43,14 @@ def _invoke(args: Any, action: Callable[..., Any], prompt: Optional[str] = None)
             409: "Refresh the block location and revisions, then review the changes.",
         }.get(status, "Check the Custom Block request and try again.")
         output_error(args, str(exc), hint=hint, exit_code=2 if status in (401, 403) else 3 if status == 404 else 1)
+        return
+    except InvalidHeader:
+        output_error(args, "Invalid request header.", hint="Check your API key for spaces or line breaks.", exit_code=2)
+        return
+    except RequestException:
+        output_error(
+            args, "Custom Block request failed.", hint="Check your connection and the latest state before retrying."
+        )
         return
     except ValueError as exc:
         output_error(args, str(exc), hint="Check the block UUID and JSON body.")
