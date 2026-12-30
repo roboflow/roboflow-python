@@ -31,6 +31,7 @@ nav:
       - Datasets: core/dataset.md
       - Models: core/model.md
       - Projects: core/project.md
+      - Synthetic data generation: core/synthetic-batches.md
       - Workspaces: core/workspace.md
       - Cloud Streaming: core/cloud-streaming.md
       - Versions: core/version.md

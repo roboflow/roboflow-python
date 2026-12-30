@@ -5,7 +5,7 @@ import sys
 import time
 import warnings
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 import filetype
 
@@ -22,6 +22,9 @@ from roboflow.util.autolabel_utils import resolve_workflow as _resolve_autolabel
 from roboflow.util.general import Retry
 from roboflow.util.image_utils import load_labelmap
 from roboflow.util.search_utils import normalize_media_types
+
+if TYPE_CHECKING:
+    from roboflow.core.synthetic_batches import SyntheticBatches
 
 ACCEPTED_IMAGE_FORMATS = {
     "image/bmp",
@@ -91,6 +94,13 @@ class Project:
 
         else:
             raise ValueError("A valid API key must be provided.")
+
+    @property
+    def synthetic_batches(self) -> "SyntheticBatches":
+        """Estimate, preview, review and start synthetic data batches for this project."""
+        from roboflow.core.synthetic_batches import SyntheticBatches
+
+        return SyntheticBatches(self.__api_key, self.id)
 
     def get_version_information(self):
         """
