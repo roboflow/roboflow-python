@@ -28,6 +28,8 @@ This search does not execute a Workflow or create embeddings.
 
 ## Set Workflow parameters per Case
 
+To list saved inputs and check Run readiness, use `roboflow` or `roboflow-slim` 1.9.0 or later.
+
 For an Eval Dataset that declares an image input and an optional numeric `threshold` parameter,
 import the same Source twice. The first Case uses the Workflow default. The second
 overrides it. Only Source items accept `variant`, which defaults to 1.
