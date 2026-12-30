@@ -44,6 +44,25 @@ class TestCustomBlocks(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["results"], [{"id": "a"}, {"id": "b"}])
 
     @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_check_preserves_draft_revision_and_returns_final_report(self, request):
+        block, draft, token = str(uuid4()), str(uuid4()), str(uuid4())
+        target = {"version": 2, "draftId": draft}
+        cases = [{"id": "first", "status": "passed"}, {"id": "last", "status": "failed"}]
+        report = {"version": 3, "checkId": str(uuid4()), "cases": cases}
+        request.side_effect = [
+            Mock(status_code=200, json=lambda: {"results": cases[:1], "continuation": token}),
+            Mock(status_code=200, json=lambda: dict(report)),
+        ]
+
+        result = CustomBlocks("test-token", "line-a").check(block, target)
+
+        self.assertEqual(result, report)
+        self.assertEqual(target, {"version": 2, "draftId": draft})
+        self.assertEqual(
+            [c.kwargs["json"] for c in request.call_args_list], [target, {**target, "continuation": token}]
+        )
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
     def test_sdk_warns_about_previous_pages_without_replaying(self, request):
         from roboflow.adapters.rfapi import RoboflowError
 
