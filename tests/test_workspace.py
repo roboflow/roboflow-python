@@ -71,6 +71,21 @@ class TestTwoStage(unittest.TestCase):
         for call in self.classify.call_args_list:
             self.assertFalse(Path(call.args[0]).exists())
 
+    @patch("roboflow.util.two_stage_utils.ocr_infer")
+    def test_two_stage_ocr_preserves_crop_size_across_a_one_pixel_shift(self, ocr):
+        self.detect.return_value = [
+            {"x": 2, "y": 2, "width": 3, "height": 3},
+            {"x": 3, "y": 2, "width": 3, "height": 3},
+            {"x": 2, "y": 2, "width": 1, "height": 1},
+        ]
+        ocr.return_value = {"results": []}
+
+        self.workspace.two_stage_ocr(self.source, "detector", 1)
+
+        crops = [call.args[0] for call in ocr.call_args_list]
+        self.assertEqual([crop.size for crop in crops], [(3, 3), (3, 3), (1, 1)])
+        self.assertEqual([crop.getpixel((0, 0)) for crop in crops], [(1, 1, 127), (2, 1, 127), (2, 2, 127)])
+
     def test_no_detections(self):
         self.detect.return_value = []
         self.assertEqual(self.run_two_stage(), [])

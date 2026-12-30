@@ -424,13 +424,7 @@ class Workspace:
             with tempfile.TemporaryDirectory() as crop_dir:
                 crop_path = os.path.join(crop_dir, "crop.png")
                 for boundingbox in predictions:
-                    # Round each extent once: independently rounding half-pixel edges
-                    # can collapse a one-pixel detection into an empty crop.
-                    width = max(1, round(boundingbox["width"]))
-                    height = max(1, round(boundingbox["height"]))
-                    left = math.floor(boundingbox["x"] - (width - 1) / 2)
-                    top = math.floor(boundingbox["y"] - (height - 1) / 2)
-                    pil_image.crop((left, top, left + width, top + height)).save(crop_path)
+                    pil_image.crop(_two_stage_crop_box(boundingbox)).save(crop_path)
                     results.append(stage_two_model.predict(crop_path)[0])  # type: ignore[attribute-error]
         else:
             print(
@@ -478,22 +472,8 @@ class Workspace:
         # interact with each detected object from stage one inference results
         if stage_one_project.type == "object-detection":
             for boundingbox in predictions:
-                # rip bounding box coordinates from json1
-                # note: infer returns center points of box as (x,y) and width, height
-                # but pillow crop requires the top left and bottom right points to crop
-                box = (
-                    boundingbox["x"] - boundingbox["width"] / 2,
-                    boundingbox["y"] - boundingbox["height"] / 2,
-                    boundingbox["x"] + boundingbox["width"] / 2,
-                    boundingbox["y"] + boundingbox["height"] / 2,
-                )
-
-                # create a new cropped image using the first stage
-                # prediction coordinates (for each box!)
-                croppedImg = pil_image.crop(box)
-
-                # capture OCR results from cropped image
-                results.append(ocr_infer(croppedImg)["results"])
+                crop = pil_image.crop(_two_stage_crop_box(boundingbox))
+                results.append(ocr_infer(crop)["results"])
         else:
             print("please use an object detection model--can only perform two stage with bounding box results")
 
@@ -1815,6 +1795,24 @@ class Workspace:
         json_value = {"name": self.name, "url": self.url, "projects": projects}
 
         return json.dumps(json_value, indent=2)
+
+
+def _two_stage_crop_box(boundingbox: Prediction) -> tuple[int, int, int, int]:
+    """Convert a detector box to the same pixel crop for classification and OCR.
+
+    Args:
+        boundingbox: A detection with center coordinates and dimensions in pixels.
+
+    Returns:
+        The left, top, right and bottom edges for Pillow's half-open crop.
+    """
+    # Round each extent once. Rounding the edges separately can turn a
+    # one-pixel detection into an empty crop or a two-pixel crop.
+    width = max(1, round(boundingbox["width"]))
+    height = max(1, round(boundingbox["height"]))
+    left = math.floor(boundingbox["x"] - (width - 1) / 2)
+    top = math.floor(boundingbox["y"] - (height - 1) / 2)
+    return left, top, left + width, top + height
 
 
 def _zip_directory(src_dir: str) -> str:
