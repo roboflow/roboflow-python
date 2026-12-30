@@ -95,6 +95,7 @@ ROUTES = [
     ("resume_case_preparation", (E, "p-1"), {}, "POST", f"/{E}/case-preparations/p-1/resume", False, None),
     ("list_case_preparation_cases", (E, "p-1"), {}, "GET", f"/{E}/case-preparations/p-1/cases", False, None),
     ("list_runs", (E,), {}, "GET", f"/{E}/runs", False, None),
+    ("get_run_readiness", (E,), {}, "GET", f"/{E}/run-readiness", False, None),
     ("start_run", (E, {"executions": []}), {}, "POST", f"/{E}/runs", True, None),
     ("get_run", (E, R), {}, "GET", f"/{E}/runs/{R}", False, None),
     ("get_run_configuration", (E, R), {}, "GET", f"/{E}/runs/{R}/configuration", False, None),
@@ -165,7 +166,7 @@ class TestWorkflowEvalsRoutes(unittest.TestCase):
         self.client = WorkflowEvals(KEY, WS)
 
     def test_covers_every_public_json_route(self):
-        self.assertEqual(len({(row[3], row[4]) for row in ROUTES}), 71)
+        self.assertEqual(len({(row[3], row[4]) for row in ROUTES}), 72)
 
     @responses.activate
     def test_each_method_calls_its_route(self):
@@ -200,6 +201,17 @@ class TestWorkflowEvalsClient(unittest.TestCase):
         responses.add(responses.GET, BASE, json={"items": []}, status=200)
         self.client.list(limit=10, cursor="c", include_spec_summary=True)
         self.assertEqual(responses.calls[0].request.params, {"limit": "10", "cursor": "c", "include": "specSummary"})
+
+    @responses.activate
+    def test_list_cases_includes_inputs_only_on_request(self):
+        responses.add(responses.GET, f"{BASE}/eval-datasets/{D}/cases", json={"items": []})
+        self.client.list_cases(D)
+        self.assertNotIn("include", responses.calls[0].request.params)
+        self.client.list_cases(D, cursor="next", ground_truth_completeness="complete", include_inputs=True)
+        self.assertEqual(
+            responses.calls[1].request.params,
+            {"cursor": "next", "groundTruthCompleteness": "complete", "include": "inputs"},
+        )
 
     @responses.activate
     def test_case_results_filters_repeat_slices_and_encode_booleans(self):

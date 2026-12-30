@@ -566,10 +566,13 @@ roboflow workflow-eval dataset create --body @dataset.json
 roboflow workflow-eval case upload ./image.png --dataset <dataset-id>   # prints artifactId
 roboflow workflow-eval case add --dataset <dataset-id> --body @case.json
 roboflow workflow-eval case import --dataset <dataset-id> --input-field image --from-dataset my-project:valid
+roboflow workflow-eval case list --dataset <dataset-id> --include-inputs --json
 roboflow workflow-eval create --name "Answer accuracy" --spec <spec-id> --dataset <dataset-id>
 
 # Bind a Workflow, run it, and read results.
 roboflow workflow-eval binding suggest --spec <spec-id> --dataset <dataset-id> --workflow <workflow-id> --json
+# Check the saved Workflows and bindings before starting a Run.
+roboflow workflow-eval run readiness --eval <eval-id> --json
 roboflow workflow-eval run start --eval <eval-id> --body @run.json --wait
 roboflow workflow-eval execution overview <execution-id> --eval <eval-id> --run <run-id> --json
 roboflow workflow-eval execution results <execution-id> --eval <eval-id> --run <run-id> --failed-check
