@@ -341,13 +341,19 @@ class WorkflowEvals:
         slices: Optional[List[str]] = None,
         slice_match: Optional[str] = None,
         ground_truth_completeness: Optional[str] = None,
+        include_inputs: bool = False,
     ) -> Dict[str, Any]:
+        """List Cases, optionally including saved parameter overrides and artifact references.
+
+        Workflow defaults are applied at execution and do not appear in the saved inputs.
+        """
         params = {
             "limit": limit,
             "cursor": cursor,
             "slice": slices,
             "sliceMatch": slice_match,
             "groundTruthCompleteness": ground_truth_completeness,
+            "include": "inputs" if include_inputs else None,
         }
         return self._call("GET", f"/eval-datasets/{_seg(dataset_id)}/cases", params=params)
 
@@ -361,7 +367,7 @@ class WorkflowEvals:
         return self._call("GET", f"/eval-datasets/{_seg(dataset_id)}/cases/{_seg(case_id)}")
 
     def replace_case(self, dataset_id: str, case_id: str, body: Dict[str, Any], *, revision: Any) -> Dict[str, Any]:
-        """Replace one Case atomically."""
+        """Replace the full Case. Preserve any inputs, ground truth, slices and evidence you want to keep."""
         return self._call(
             "PUT", f"/eval-datasets/{_seg(dataset_id)}/cases/{_seg(case_id)}", body=body, revision=revision
         )
@@ -376,6 +382,8 @@ class WorkflowEvals:
         """Import platform Sources, Datasets or uploaded artifacts as incomplete Cases.
 
         ``body`` is ``{inputField, items: [{kind: "source"|"dataset"|"artifact", ...}], slices?}``.
+        Each item can set ``inputs`` for declared Workflow parameters. To import the same
+        Source more than once, supply distinct ``variant`` numbers starting at 1.
         Returns ``{intakeId, asyncTaskId, status, pollUrl}``.
         """
         return self._command(f"/eval-datasets/{_seg(dataset_id)}/cases/import", body, idempotency_key)
@@ -486,6 +494,14 @@ class WorkflowEvals:
         """List Runs newest first; ``limit=1`` returns the latest Run."""
         params = {"limit": limit, "cursor": cursor, "include": "checkCount" if include_check_count else None}
         return self._call("GET", f"/{_seg(eval_id)}/runs", params=params)
+
+    def get_run_readiness(self, eval_id: str) -> Dict[str, Any]:
+        """Check the Eval's saved Workflows and bindings without starting a Run.
+
+        Inspect ``ready``, ``missingInputs``, ``missingGroundTruthCaseIds`` and ``setupDiagnostics``.
+        When ``truncated`` is true, the lists contain only a subset of the issues.
+        """
+        return self._call("GET", f"/{_seg(eval_id)}/run-readiness")
 
     def start_run(self, eval_id: str, body: Dict[str, Any], *, idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         """Start one grouped Run: ``{executions: [{subject, bindingSet}], caseSelection?, ...}``."""

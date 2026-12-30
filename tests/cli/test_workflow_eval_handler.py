@@ -32,7 +32,7 @@ COMMANDS = {
     "case": ["list", "get", "add", "replace", "delete", "import", "import-status", "upload"],
     "binding": ["suggest", "validate"],
     "preparation": ["start", "current", "get", "resume", "cases"],
-    "run": ["list", "get", "start", "cancel", "retry", "replay", "rescore", "delete", "config"],
+    "run": ["list", "get", "readiness", "start", "cancel", "retry", "replay", "rescore", "delete", "config"],
     "execution": ["list", "get", "config", "input-cases", "capture", "overview", "results", "result"],
     "export": ["start", "status", "download-url"],
     "embedding": ["start", "get", "cancel"],
@@ -176,6 +176,24 @@ class TestWorkflowEvalCommands(unittest.TestCase):
         result = _invoke("workflow-eval", "run", "delete", "r1", "--eval", "e1")
         self.assertEqual(result.exit_code, 1)
         self.assertEqual(mock_delete.call_count, 1)
+
+    @patch(f"{CLIENT}.list_cases")
+    def test_case_list_include_inputs_preserves_nested_values(self, mock_list) -> None:
+        page = {"items": [{"id": "c1", "inputs": {"image": {"artifactId": "a1"}, "threshold": 0}}]}
+        mock_list.return_value = page
+        result = _invoke("workflow-eval", "case", "list", "--dataset", "d1", "--include-inputs")
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertTrue(mock_list.call_args.kwargs["include_inputs"])
+        self.assertEqual(json.loads(result.output), page)
+
+    @patch(f"{CLIENT}.get_run_readiness")
+    def test_run_readiness_reports_missing_inputs(self, mock_readiness) -> None:
+        report = {"ready": False, "missingInputs": [{"caseId": "c1", "inputName": "threshold"}]}
+        mock_readiness.return_value = report
+        result = _invoke("--json", "workflow-eval", "run", "readiness", "--eval", "e1")
+        self.assertEqual(result.exit_code, 0, result.output)
+        mock_readiness.assert_called_once_with("e1")
+        self.assertEqual(json.loads(result.output), report)
 
     @patch(f"{CLIENT}.import_cases")
     def test_case_import_builds_items(self, mock_import) -> None:
