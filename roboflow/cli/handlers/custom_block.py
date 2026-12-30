@@ -109,7 +109,7 @@ def history(
     ctx: typer.Context,
     block_id: BlockId,
     output_version: Annotated[
-        Optional[int], typer.Option(min=1, help="Include saved outputs for this release.")
+        Optional[int], typer.Option(min=1, help="Include saved outputs for this proposed or published version.")
     ] = None,
 ) -> None:
     """Read draft and published check reports."""
@@ -225,8 +225,8 @@ def run_tests(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
 def check(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
     """Check all visible cases on Serverless for version and draftId before publishing.
 
-    Review the returned checkId and cases. After publication, read the saved outputs
-    in the release history."""
+    Review the returned checkId and cases. To see saved outputs before publication,
+    run history with --output-version set to the report’s version."""
     args = ctx_to_args(ctx)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.check(block_id, payload))

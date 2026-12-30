@@ -44,7 +44,7 @@ class CustomBlocks:
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/usage")
 
     def history(self, block_id: str, *, output_version: Optional[int] = None) -> Dict[str, Any]:
-        """Read check reports. Set output_version to include saved outputs for one release."""
+        """Read check reports. Set output_version to include saved outputs for a proposed or published version."""
         return api.request(
             self._key, self._workspace, block_id=block_id, suffix="/checks", params={"outputVersion": output_version}
         )
@@ -141,8 +141,8 @@ class CustomBlocks:
     def check(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Check all visible cases on Serverless for version and draftId before publishing.
 
-        Review the returned checkId and cases. After publication, read the saved outputs
-        in the release history."""
+        Review the returned checkId and cases. To see saved outputs before publication,
+        call history with output_version set to the report’s version."""
         return self._run_suite(block_id, "/checks", body)
 
     def review_images(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
