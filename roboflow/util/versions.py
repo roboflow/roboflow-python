@@ -1,3 +1,4 @@
+import functools
 import sys
 from importlib import import_module
 from typing import List, Tuple
@@ -82,9 +83,10 @@ def warn_for_wrong_dependencies_versions(dependencies_versions: List[Tuple[str, 
     """
 
     def _inner(func):
+        @functools.wraps(func)
         def _wrapper(*args, **kwargs):
             print_warn_for_wrong_dependencies_versions(dependencies_versions)
-            func(*args, **kwargs)
+            return func(*args, **kwargs)
 
         return _wrapper
 

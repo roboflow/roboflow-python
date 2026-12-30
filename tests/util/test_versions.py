@@ -1,7 +1,11 @@
 import unittest
 from importlib import import_module
 
-from roboflow.util.versions import get_model_format, get_wrong_dependencies_versions
+from roboflow.util.versions import (
+    get_model_format,
+    get_wrong_dependencies_versions,
+    warn_for_wrong_dependencies_versions,
+)
 
 
 class TestVersions(unittest.TestCase):
@@ -23,6 +27,16 @@ class TestVersions(unittest.TestCase):
             wrong_dependencies_versions = get_wrong_dependencies_versions([test])
             is_correct_dep = len(wrong_dependencies_versions) == 0
             self.assertEqual(is_correct_dep, expected_result)
+
+    def test_decorator_returns_the_wrapped_function_result(self):
+        @warn_for_wrong_dependencies_versions([("tests.util.dummy_module", ">=", "0.1.0")])
+        def add(a, b=1):
+            """Add two numbers."""
+            return a + b
+
+        self.assertEqual(add(2, b=3), 5)
+        self.assertEqual(add.__name__, "add")
+        self.assertEqual(add.__doc__, "Add two numbers.")
 
 
 class TestGetModelFormat(unittest.TestCase):
