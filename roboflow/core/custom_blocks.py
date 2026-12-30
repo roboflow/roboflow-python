@@ -132,13 +132,17 @@ class CustomBlocks:
         raise ValueError("Too many test pages. Restarting repeats earlier cases and uses Serverless credits.")
 
     def run_tests(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Run saved cases on Serverless with version, draftId and optional testIds. Set
-        includeOutputs to inspect results."""
+        """Run saved tests on Serverless with version, draftId and optional testIds.
+
+        History saves eligible outputs automatically. Set includeOutputs to also return
+        actual values in this response."""
         return self._run_suite(block_id, "/runs", body)
 
     def check(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Check all visible cases on Serverless for version and draftId before publishing. Review
-        the returned checkId and cases."""
+        """Check all visible cases on Serverless for version and draftId before publishing.
+
+        Review the returned checkId and cases. After publication, read the saved outputs
+        in the release history."""
         return self._run_suite(block_id, "/checks", body)
 
     def review_images(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:

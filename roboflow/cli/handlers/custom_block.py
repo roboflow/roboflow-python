@@ -212,8 +212,10 @@ def list_runs(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
 
 @custom_block_app.command("run-tests")
 def run_tests(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
-    """Run saved cases on Serverless with version, draftId and optional testIds. Set includeOutputs
-    to inspect results."""
+    """Run saved tests on Serverless with version, draftId and optional testIds.
+
+    History saves eligible outputs automatically. Set includeOutputs to also return
+    actual values in this response."""
     args = ctx_to_args(ctx)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.run_tests(block_id, payload))
@@ -221,8 +223,10 @@ def run_tests(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
 
 @custom_block_app.command("check")
 def check(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
-    """Check all visible cases on Serverless for version and draftId before publishing. Review the
-    returned checkId and cases."""
+    """Check all visible cases on Serverless for version and draftId before publishing.
+
+    Review the returned checkId and cases. After publication, read the saved outputs
+    in the release history."""
     args = ctx_to_args(ctx)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.check(block_id, payload))
