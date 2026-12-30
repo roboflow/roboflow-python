@@ -28,6 +28,34 @@ class TestCustomBlocks(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["results"], [{"id": "a"}, {"id": "b"}])
 
     @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_sdk_warns_about_previous_pages_without_replaying(self, request):
+        from roboflow.adapters.rfapi import RoboflowError
+
+        request.side_effect = [
+            Mock(status_code=200, json=lambda: {"continuation": str(uuid4())}),
+            Mock(status_code=409, json=lambda: {"error": "Expired."}),
+        ]
+        with self.assertRaisesRegex(RoboflowError, "credits") as caught:
+            CustomBlocks("test-token", "line-a").run_tests(str(uuid4()), {"version": 1, "draftId": None})
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(request.call_count, 2)
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_cli_warns_on_timeout_after_first_page(self, request):
+        from requests.exceptions import Timeout
+
+        request.side_effect = [
+            Mock(status_code=200, json=lambda: {"continuation": str(uuid4())}),
+            Timeout("private transport details"),
+        ]
+        args = ["--json", "--workspace", "line-a", "--api-key", "test-token", "custom-block"]
+        result = CliRunner().invoke(app, args + ["run-tests", str(uuid4()), "--body", '{"version":1,"draftId":null}'])
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("credits", result.stderr)
+        self.assertNotIn("private transport", result.stderr)
+        self.assertEqual(request.call_count, 2)
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
     def test_imported_binding_survives_sdk_read_and_cli_save(self, request):
         block = str(uuid4())
         binding = {

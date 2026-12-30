@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from requests.exceptions import RequestException
+
 from roboflow.adapters import customblocksapi as api
+from roboflow.adapters.rfapi import RoboflowError
 
 
 class CustomBlocks:
@@ -19,7 +22,7 @@ class CustomBlocks:
         self._workspace = workspace_url
 
     def list(self, *, published_only: bool = False, archived_only: bool = False) -> Dict[str, Any]:
-        """List visible blocks. Optional publishedOnly or archivedOnly boolean."""
+        """List visible blocks. Optional published_only or archived_only boolean."""
         return api.request(
             self._key, self._workspace, params={"publishedOnly": published_only, "archivedOnly": archived_only}
         )
@@ -101,7 +104,17 @@ class CustomBlocks:
         results = []
         payload = body
         for _ in range(50):  # At most 50 cases, with at least one case per page.
-            page = api.request(self._key, self._workspace, block_id=block_id, suffix=suffix, body=payload)
+            try:
+                page = api.request(self._key, self._workspace, block_id=block_id, suffix=suffix, body=payload)
+            except (RoboflowError, RequestException) as error:
+                if "continuation" not in payload:
+                    raise
+                reason = str(error) if isinstance(error, RoboflowError) else "No response from the test service."
+                raise RoboflowError(
+                    f"{reason} Earlier pages ran on Serverless. Only completed suites appear in history. "
+                    "Restarting repeats those cases and uses credits.",
+                    status_code=error.status_code if isinstance(error, RoboflowError) else None,
+                ) from error
             if suffix == "/runs":
                 results.extend(page.get("results", []))
             if "continuation" not in page:
@@ -109,7 +122,7 @@ class CustomBlocks:
                     page["results"] = results
                 return page
             payload = {**body, "continuation": page["continuation"]}
-        raise ValueError("Unexpected number of Custom Block test pages. Check run history before retrying.")
+        raise ValueError("Too many test pages. Restarting repeats earlier cases and uses Serverless credits.")
 
     def run_tests(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Run saved cases on Serverless with version, draftId and optional testIds. Set
