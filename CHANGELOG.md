@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- `Workspace.custom_blocks()` and `roboflow custom-block` manage Python drafts, tests, Serverless checks, publications and Workflow upgrade previews.
+
 ## 1.9.0
 
 ### Added
