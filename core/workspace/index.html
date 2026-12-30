@@ -1170,6 +1170,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#set-workflow-parameters-per-case" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set Workflow parameters per Case
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2158,6 +2169,17 @@
     <span class="md-ellipsis">
       
         Search Workflow Eval Dataset Cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#set-workflow-parameters-per-case" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set Workflow parameters per Case
       
     </span>
   </a>
@@ -13707,6 +13729,33 @@ artifact-only Cases. Class/count filters require an output name.</p>
 <code>total</code>. Follow <code>nextCursor</code> even when <code>items</code> is empty, keeping the same query and
 limit (1–48, default 24). On HTTP 409, restart without a cursor. Preview URLs expire.
 This search does not execute a Workflow or create embeddings.</p>
+<h2 id="set-workflow-parameters-per-case">Set Workflow parameters per Case<a class="headerlink" href="#set-workflow-parameters-per-case" title="Permanent link">&para;</a></h2>
+<p>To list saved inputs and check Run readiness, use <code>roboflow</code> or <code>roboflow-slim</code> 1.9.0 or later.</p>
+<p>For an Eval Dataset that declares an image input and an optional numeric <code>threshold</code> parameter,
+import the same Source twice. The first Case uses the Workflow default. The second
+overrides it. Only Source items accept <code>variant</code>, which defaults to 1.</p>
+<div class="highlight"><pre><span></span><code><span class="n">evals</span> <span class="o">=</span> <span class="n">workspace</span><span class="o">.</span><span class="n">workflow_evals</span><span class="p">()</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s2">"kind"</span><span class="p">:</span> <span class="s2">"source"</span><span class="p">,</span> <span class="s2">"sourceId"</span><span class="p">:</span> <span class="s2">"SOURCE_ID"</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"kind"</span><span class="p">:</span> <span class="s2">"source"</span><span class="p">,</span> <span class="s2">"sourceId"</span><span class="p">:</span> <span class="s2">"SOURCE_ID"</span><span class="p">,</span> <span class="s2">"variant"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"inputs"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"threshold"</span><span class="p">:</span> <span class="mf">0.7</span><span class="p">}},</span>
+<span class="p">]</span>
+<span class="n">job</span> <span class="o">=</span> <span class="n">evals</span><span class="o">.</span><span class="n">import_cases</span><span class="p">(</span><span class="s2">"DATASET_ID"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"inputField"</span><span class="p">:</span> <span class="s2">"image"</span><span class="p">,</span> <span class="s2">"items"</span><span class="p">:</span> <span class="n">items</span><span class="p">})</span>
+</code></pre></div>
+<p>Poll <code>evals.get_case_import("DATASET_ID", job["intakeId"])</code> until the import finishes.
+Review and complete the ground truth for each Case. To edit parameters, read the
+Case with <code>get_case</code>, then call <code>replace_case</code> with its current revision and the full
+replacement body. Keep the image reference, ground truth, state, slices and evidence
+you still need. Omit an optional parameter from <code>inputs</code> to revert to its Workflow default.</p>
+<div class="highlight"><pre><span></span><code><span class="n">page</span> <span class="o">=</span> <span class="n">evals</span><span class="o">.</span><span class="n">list_cases</span><span class="p">(</span><span class="s2">"DATASET_ID"</span><span class="p">,</span> <span class="n">include_inputs</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">case</span> <span class="ow">in</span> <span class="n">page</span><span class="p">[</span><span class="s2">"items"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">case</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">case</span><span class="p">[</span><span class="s2">"inputs"</span><span class="p">])</span>
+
+<span class="n">report</span> <span class="o">=</span> <span class="n">evals</span><span class="o">.</span><span class="n">get_run_readiness</span><span class="p">(</span><span class="s2">"EVAL_ID"</span><span class="p">)</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">report</span><span class="p">[</span><span class="s2">"ready"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">report</span><span class="p">[</span><span class="s2">"message"</span><span class="p">],</span> <span class="n">report</span><span class="p">[</span><span class="s2">"missingInputs"</span><span class="p">])</span>
+</code></pre></div>
+<p>The list shows saved inputs. The engine resolves omitted defaults at execution.
+The readiness check uses the Eval's saved Workflows and bindings and starts no Run.</p>
 
 
 
