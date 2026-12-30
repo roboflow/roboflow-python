@@ -393,12 +393,22 @@ The same operations are available in Python:
 ```python
 models = workspace.autolabel_models()["models"]
 preview = project.autolabel_preview("sam3-rle", "sample.jpg", ontology={"cat": "cat"})
-job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat": "cat"},
-                        size_filter={"minWidth": 20, "minHeight": 20})
-job = project.autolabel("batch-id", model="vehicle-detector", model_type="workflow",
-                        workflow_output="predictions", class_mapping={"car": "vehicle"})
-job = project.autolabel("batch-id", model="gemini-4-argon-boxes", ontology={"a green umbrella": "umbrella"},
-                        reference_examples=["image-id-1", "image-id-2"])
+job = project.autolabel(
+    "batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat": "cat"}, size_filter={"minWidth": 20, "minHeight": 20}
+)
+job = project.autolabel(
+    "batch-id",
+    model="vehicle-detector",
+    model_type="workflow",
+    workflow_output="predictions",
+    class_mapping={"car": "vehicle"},
+)
+job = project.autolabel(
+    "batch-id",
+    model="gemini-4-argon-boxes",
+    ontology={"a green umbrella": "umbrella"},
+    reference_examples=["image-id-1", "image-id-2"],
+)
 project.autolabel_job(job["jobId"])["status"]
 ```
 
