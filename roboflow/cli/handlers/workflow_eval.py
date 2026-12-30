@@ -622,6 +622,9 @@ def list_cases(
     ground_truth: Annotated[
         Optional[str], typer.Option("--ground-truth", help="Filter by ground truth: complete or incomplete")
     ] = None,
+    include_inputs: Annotated[
+        bool, typer.Option("--include-inputs", help="Show saved parameter overrides and artifact references as JSON")
+    ] = False,
 ) -> None:
     """List Cases in an Eval Dataset."""
     args = ctx_to_args(ctx)
@@ -635,8 +638,9 @@ def list_cases(
             slices=slice_,
             slice_match=slice_match,
             ground_truth_completeness=ground_truth,
+            include_inputs=include_inputs,
         ),
-        _page_text(columns),
+        None if include_inputs else _page_text(columns),
     )
 
 
@@ -947,6 +951,13 @@ def get_run(
         _invoke(args, lambda c: c.wait_for_run(eval_id, run_id, timeout=timeout, interval=interval))
     else:
         _invoke(args, lambda c: c.get_run(eval_id, run_id))
+
+
+@run_app.command("readiness")
+def run_readiness(ctx: typer.Context, eval_id: EvalOpt) -> None:
+    """Check for missing inputs, ground truth and setup issues on saved Workflows without starting a Run."""
+    args = ctx_to_args(ctx)
+    _invoke(args, lambda c: c.get_run_readiness(eval_id))
 
 
 @run_app.command("start")
