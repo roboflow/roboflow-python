@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.9.0
+
+### Added
+
+- Inspect saved Workflow Eval Case inputs with `list_cases(..., include_inputs=True)`
+  or `roboflow workflow-eval case list --include-inputs`. By default, the list still omits inputs.
+- Check which Cases can run before starting a Workflow Eval with
+  `get_run_readiness(eval_id)` or `roboflow workflow-eval run readiness --eval <eval-id>`
+  ([#653](https://github.com/roboflow/roboflow-python/pull/653)).
+
 ## 1.8.0
 
 ### Added
