@@ -185,3 +185,22 @@ class TestCustomBlocks(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(request.call_args.kwargs["params"], {"version": "2"})
         self.assertEqual(json.loads(result.stdout)["version"], 2)
+
+    @patch("roboflow.adapters.customblocksapi.http.request")
+    def test_read_published_outputs(self, request):
+        request.return_value = Mock(status_code=200, json=lambda: {"versions": []})
+        args = [
+            "--workspace",
+            "line-a",
+            "--api-key",
+            "test-token",
+            "custom-block",
+            "history",
+            str(uuid4()),
+            "--output-version",
+            "2",
+            "--json",
+        ]
+        result = CliRunner().invoke(app, _reorder_argv(args))
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(request.call_args.kwargs["params"], {"outputVersion": "2"})

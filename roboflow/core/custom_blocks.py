@@ -43,9 +43,11 @@ class CustomBlocks:
         """List saved and deployed Workflow pins and local modifications."""
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/usage")
 
-    def history(self, block_id: str) -> Dict[str, Any]:
-        """Read draft and published check reports."""
-        return api.request(self._key, self._workspace, block_id=block_id, suffix="/checks")
+    def history(self, block_id: str, *, output_version: Optional[int] = None) -> Dict[str, Any]:
+        """Read check reports. Set output_version to include saved outputs for one release."""
+        return api.request(
+            self._key, self._workspace, block_id=block_id, suffix="/checks", params={"outputVersion": output_version}
+        )
 
     def save_draft(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Create or update a private draft with definition, expectedVersion, expectedDraftId and
@@ -96,7 +98,7 @@ class CustomBlocks:
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/tests/remove", body=body)
 
     def list_runs(self, block_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Read private run summaries at version and draftId."""
+        """List shared runs for a release or private draft runs. Set includeOutputs to read saved results."""
         return api.request(self._key, self._workspace, block_id=block_id, suffix="/runs/list", body=body)
 
     def _run_suite(self, block_id: str, suffix: str, body: Dict[str, Any]) -> Dict[str, Any]:

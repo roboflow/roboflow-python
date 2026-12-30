@@ -105,10 +105,16 @@ def usage(ctx: typer.Context, block_id: BlockId) -> None:
 
 
 @custom_block_app.command("history")
-def history(ctx: typer.Context, block_id: BlockId) -> None:
+def history(
+    ctx: typer.Context,
+    block_id: BlockId,
+    output_version: Annotated[
+        Optional[int], typer.Option(min=1, help="Include saved outputs for this release.")
+    ] = None,
+) -> None:
     """Read draft and published check reports."""
     args = ctx_to_args(ctx)
-    _invoke(args, lambda client: client.history(block_id))
+    _invoke(args, lambda client: client.history(block_id, output_version=output_version))
 
 
 @custom_block_app.command("save-draft")
@@ -198,7 +204,7 @@ def remove_test(ctx: typer.Context, block_id: BlockId, body: Body, yes: Yes = Fa
 
 @custom_block_app.command("list-runs")
 def list_runs(ctx: typer.Context, block_id: BlockId, body: Body) -> None:
-    """Read private run summaries at version and draftId."""
+    """List shared runs for a release or private draft runs. Set includeOutputs to read saved results."""
     args = ctx_to_args(ctx)
     payload = load_object(args, body)
     _invoke(args, lambda client: client.list_runs(block_id, payload))
