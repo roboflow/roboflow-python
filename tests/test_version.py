@@ -1,6 +1,9 @@
+import io
 import json
 import os
+import tempfile
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -72,6 +75,74 @@ class TestDownload(unittest.TestCase):
         self.assertEqual(dataset.version, self.version.version)
         self.assertEqual(dataset.model_format, "coco")
         self.assertEqual(dataset.location, os.path.abspath("/my-spot"))
+
+    @responses.activate
+    def test_download_http_error_does_not_poison_cache_on_retry(self):
+        zip_url = "https://storage.example.com/dataset.zip"
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("README.txt", "ok")
+        valid_zip = zip_buf.getvalue()
+
+        mock_generating_url_response(self.generating_url)
+        responses.add(responses.GET, self.api_url, json={"export": {"link": zip_url}})
+        responses.add(responses.GET, zip_url, status=503, body="Service Unavailable")
+        mock_generating_url_response(self.generating_url)
+        responses.add(responses.GET, self.api_url, json={"export": {"link": zip_url}})
+        responses.add(
+            responses.GET,
+            zip_url,
+            status=200,
+            body=valid_zip,
+            headers={"content-length": str(len(valid_zip))},
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = os.path.join(tmpdir, "dataset")
+            with self.assertRaises(requests.HTTPError):
+                self.version.download("coco", location=target, overwrite=False)
+            self.assertFalse(os.path.exists(target))
+
+            dataset = self.version.download("coco", location=target, overwrite=False)
+            self.assertEqual(dataset.location, os.path.abspath(target))
+            self.assertTrue(os.path.isfile(os.path.join(target, "README.txt")))
+
+    @responses.activate
+    def test_download_corrupt_zip_cleans_up_new_directory_for_retry(self):
+        zip_url = "https://storage.example.com/dataset.zip"
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("README.txt", "ok")
+        valid_zip = zip_buf.getvalue()
+
+        mock_generating_url_response(self.generating_url)
+        responses.add(responses.GET, self.api_url, json={"export": {"link": zip_url}})
+        responses.add(
+            responses.GET,
+            zip_url,
+            status=200,
+            body=b"not-a-zip",
+            headers={"content-length": "9"},
+        )
+        mock_generating_url_response(self.generating_url)
+        responses.add(responses.GET, self.api_url, json={"export": {"link": zip_url}})
+        responses.add(
+            responses.GET,
+            zip_url,
+            status=200,
+            body=valid_zip,
+            headers={"content-length": str(len(valid_zip))},
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = os.path.join(tmpdir, "dataset")
+            with self.assertRaises(zipfile.BadZipFile):
+                self.version.download("coco", location=target, overwrite=False)
+            self.assertFalse(os.path.exists(target))
+
+            dataset = self.version.download("coco", location=target, overwrite=False)
+            self.assertTrue(os.path.isfile(os.path.join(target, "README.txt")))
+            self.assertEqual(dataset.location, os.path.abspath(target))
 
 
 class TestExport(unittest.TestCase):
