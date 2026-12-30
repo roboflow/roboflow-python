@@ -148,6 +148,54 @@ class TestInferHandler(unittest.TestCase):
 
         mock_model.predict.assert_called_once_with("test.jpg", confidence=70, overlap=30)
 
+    @patch("roboflow.models.keypoint_detection.KeypointDetectionModel")
+    def test_infer_keypoint_forwards_confidence(self, mock_model_cls: MagicMock) -> None:
+        from roboflow.cli.handlers.infer import _infer
+
+        mock_group = MagicMock()
+        mock_group.__str__ = lambda self: "keypoints"
+        mock_group.__iter__ = lambda self: iter([])
+        mock_model = MagicMock()
+        mock_model.predict.return_value = mock_group
+        mock_model_cls.return_value = mock_model
+
+        args = self._make_args(type="keypoint-detection", confidence=0.9, overlap=0.3)
+        buf = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            _infer(args)
+        finally:
+            sys.stdout = old_stdout
+
+        mock_model.predict.assert_called_once_with("test.jpg", confidence=90)
+
+    @patch("roboflow.models.keypoint_detection.KeypointDetectionModel")
+    @patch("roboflow.adapters.rfapi.get_project")
+    def test_infer_keypoint_auto_detected_forwards_zero_confidence(
+        self, mock_get_project: MagicMock, mock_model_cls: MagicMock
+    ) -> None:
+        from roboflow.cli.handlers.infer import _infer
+
+        mock_get_project.return_value = {"project": {"type": "keypoint-detection"}}
+        mock_group = MagicMock()
+        mock_group.__str__ = lambda self: "keypoints"
+        mock_group.__iter__ = lambda self: iter([])
+        mock_model = MagicMock()
+        mock_model.predict.return_value = mock_group
+        mock_model_cls.return_value = mock_model
+
+        args = self._make_args(type=None, confidence=0.0)
+        buf = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = buf
+        try:
+            _infer(args)
+        finally:
+            sys.stdout = old_stdout
+
+        mock_model.predict.assert_called_once_with("test.jpg", confidence=0)
+
 
 class TestInferVLM(unittest.TestCase):
     """VLM (text-image-pairs) path returns raw dict passthrough."""
