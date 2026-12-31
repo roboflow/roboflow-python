@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from io import BytesIO
@@ -7,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 import responses
+from urllib3.response import HTTPResponse
 
 from roboflow.config import (
     CLASSIFICATION_MODEL,
@@ -223,6 +225,105 @@ class TestTrainedModelVideo(unittest.TestCase):
 
 
 class TestTrainedModelDownload(unittest.TestCase):
+    @patch("roboflow.core.training.rfapi.get_model_weights_url", return_value="https://example.com/model.onnx")
+    @patch("roboflow.core.training.http.get")
+    def test_incomplete_download_does_not_publish_partial_weights(self, get, _url):
+        model = TrainedModel("key", "ws", "proj", "ws/model")
+        cases = [
+            (200, {"Content-Length": "16384"}, requests.exceptions.ChunkedEncodingError),
+            (206, {"Content-Length": "8192", "Content-Range": "bytes 0-8191/16384"}, requests.HTTPError),
+        ]
+        for status, headers, error in cases:
+            for existing in (True, False):
+                with self.subTest(status=status, existing=existing), tempfile.TemporaryDirectory() as location:
+                    target = Path(location, "weights.onnx")
+                    if existing:
+                        target.write_bytes(b"previous")
+
+                    response = get.return_value = requests.Response()
+                    response.status_code = status
+                    response.headers.update(headers)
+                    # Match urllib3 1.x, which does not enforce Content-Length by default.
+                    response.raw = HTTPResponse(
+                        body=BytesIO(b"x" * 8192), headers=headers, preload_content=False, enforce_content_length=False
+                    )
+                    with self.assertRaises(error):
+                        model.download(location=location)
+
+                    self.assertTrue(response.raw.closed)
+                    self.assertEqual(list(Path(location).iterdir()), [target] if existing else [])
+                    if existing:
+                        self.assertEqual(target.read_bytes(), b"previous")
+
+                    get.return_value = MagicMock()
+                    get.return_value.iter_content.return_value = [b"new", b"", b" weights"]
+                    self.assertEqual(model.download(location=location), str(target))
+                    self.assertEqual(target.read_bytes(), b"new weights")
+                    self.assertEqual(list(Path(location).iterdir()), [target])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions")
+    @patch("roboflow.core.training.rfapi.get_model_weights_url", return_value="https://example.com/model.pt")
+    @patch("roboflow.core.training.http.get")
+    def test_download_preserves_file_permissions(self, get, _url):
+        with tempfile.TemporaryDirectory() as location:
+            target = Path(location, "weights.pt")
+            target.write_bytes(b"previous")
+            target.chmod(0o640)
+            get.return_value.iter_content.return_value = [b"new"]
+            TrainedModel("key", "ws", "proj", "ws/model").download(location=location)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            self.assertEqual(target.read_bytes(), b"new")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX symlinks and permissions")
+    @patch("roboflow.core.training.rfapi.get_model_weights_url", return_value="https://example.com/model.pt")
+    @patch("roboflow.core.training.http.get")
+    def test_download_follows_symlink_and_respects_read_only_target(self, get, _url):
+        model = TrainedModel("key", "ws", "proj", "ws/model")
+        with tempfile.TemporaryDirectory() as location:
+            target = Path(location, "shared.pt")
+            target.write_bytes(b"previous")
+            link = Path(location, "weights.pt")
+            link.symlink_to(target.name)
+            get.return_value.iter_content.return_value = [b"new"]
+            target.chmod(0o444)
+            if not os.access(target, os.W_OK):  # A privileged user can still write.
+                with self.assertRaises(PermissionError):
+                    model.download(location=location)
+                self.assertEqual(target.read_bytes(), b"previous")
+            target.chmod(0o640)
+            self.assertEqual(model.download(location=location), str(link))
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(target.read_bytes(), b"new")
+
+    @patch("roboflow.core.training.rfapi.get_model_weights_url", return_value="https://example.com/model.pt")
+    @patch("roboflow.core.training.http.get")
+    def test_failed_replace_cleans_up_and_preserves_weights(self, get, _url):
+        model = TrainedModel("key", "ws", "proj", "ws/model")
+        with tempfile.TemporaryDirectory() as location:
+            target = Path(location, "weights.pt")
+            target.write_bytes(b"previous")
+            get.return_value.iter_content.return_value = [b"new"]
+            with (
+                patch("roboflow.core.training.os.replace", side_effect=PermissionError),
+                self.assertRaises(PermissionError),
+            ):
+                model.download(location=location)
+            self.assertEqual(target.read_bytes(), b"previous")
+            self.assertEqual(list(Path(location).iterdir()), [target])
+            get.return_value.close.assert_called_once()
+
+    @patch("roboflow.core.training.rfapi.get_model_weights_url", return_value="https://example.com/model.pt")
+    @patch("roboflow.core.training.http.get")
+    def test_empty_download_does_not_replace_weights(self, get, _url):
+        with tempfile.TemporaryDirectory() as location:
+            target = Path(location, "weights.pt")
+            target.write_bytes(b"previous")
+            get.return_value.iter_content.return_value = []
+            with self.assertRaisesRegex(OSError, "empty"):
+                TrainedModel("key", "ws", "proj", "ws/model").download(location=location)
+            self.assertEqual(target.read_bytes(), b"previous")
+            self.assertEqual(list(Path(location).iterdir()), [target])
+
     def test_download_keeps_the_extension_of_the_served_artifact(self):
         signed_query = "?X-Goog-Signature=abc.def"
         cases = [

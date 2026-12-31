@@ -10,9 +10,14 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import PurePosixPath
+import stat
+import tempfile
+from contextlib import closing, suppress
+from pathlib import Path, PurePosixPath
 from typing import List
 from urllib.parse import urlparse
+
+from requests import HTTPError
 
 from roboflow.adapters import rfapi
 from roboflow.config import (
@@ -170,6 +175,7 @@ class TrainedModel:
 
         The file is ``weights`` plus the extension of the artifact that the API
         serves: ``weights.pt`` for most models, ``weights.onnx`` for a NAS child.
+        Existing weights are replaced only after the download completes.
         """
         weights_url = rfapi.get_model_weights_url(
             self.__api_key, self.workspace, self.project, self._weights_id, model_format=format
@@ -177,12 +183,33 @@ class TrainedModel:
         suffix = PurePosixPath(urlparse(weights_url).path).suffix or ".pt"
         os.makedirs(location, exist_ok=True)
         out_path = os.path.join(location, f"weights{suffix}")
-        response = http.get(weights_url, stream=True)
-        response.raise_for_status()
-        with open(out_path, "wb") as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
+        # Follow an existing symlink as open(out_path, "wb") did. Stage on
+        # the target filesystem and close both handles before replacing it.
+        target = Path(out_path).resolve()
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp_dir:
+            staged = os.path.join(temp_dir, "weights")
+            with closing(http.get(weights_url, stream=True)) as response:
+                response.raise_for_status()
+                if response.status_code == 206:
+                    raise HTTPError("Expected complete model weights, got a partial response", response=response)
+                # urllib3 1.x otherwise accepts a short body as a successful read.
+                response.raw.enforce_content_length = True
+                with open(staged, "wb") as f:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        if chunk:
+                            f.write(chunk)
+                    if not f.tell():
+                        raise OSError("Downloaded model weights are empty")
+
+            # A rename only requires directory permissions. Do not silently
+            # replace a read-only file, or change a shared file's access bits.
+            with suppress(FileNotFoundError):
+                mode = target.stat().st_mode
+                if not stat.S_ISREG(mode) or not os.access(target, os.W_OK):
+                    raise PermissionError(f"Cannot overwrite weights at {out_path}")
+                if os.name == "posix":
+                    os.chmod(staged, mode & 0o777)
+            os.replace(staged, target)
         return out_path
 
     def __str__(self):
