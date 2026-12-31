@@ -65,6 +65,44 @@ class TestPredictionSave(unittest.TestCase):
         self.assertIsNotNone(image)
         return image
 
+    @mock.patch("roboflow.util.http.post")
+    def test_save_one_prediction_from_numpy_matches_the_local_file(self, post):
+        import cv2
+        import numpy as np
+
+        bgr = np.full((90, 160, 3), (21, 93, 218), dtype=np.uint8)
+        trained = TrainedModel("key", "ws", "proj", "ws/model", model_type="yolov11")
+        legacy = ObjectDetectionModel("key", "ws/proj/1", version="1")
+        boxes = [dict(BOX, x=x, y=48, width=30, height=30) for x in (36, 120)]
+        post.return_value.json.side_effect = lambda: {"predictions": [box.copy() for box in boxes]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "source.png")
+            self.assertTrue(cv2.imwrite(path, bgr))
+            for client, frame in ((trained, bgr[..., ::-1]), (legacy, bgr.copy())):
+                with self.subTest(client=type(client).__name__):
+                    original = frame.copy()
+                    frame.setflags(write=False)
+                    prediction = client.predict(frame)[1]
+                    expected = self._save(client.predict(path)[1])
+                    rendered = self._save(prediction)
+                    np.testing.assert_array_equal(rendered, expected)
+                    np.testing.assert_array_equal(rendered[48, 21], bgr[48, 21])  # first box not drawn
+                    np.testing.assert_array_equal(rendered[48, 105], (255, 0, 0))
+                    np.testing.assert_array_equal(frame, original)
+
+    @mock.patch("roboflow.util.http.post")
+    def test_single_channel_vector_uses_the_opencv_encoder_dimensions(self, post):
+        import numpy as np
+
+        client = ObjectDetectionModel("key", "ws/proj/1", version="1")
+        post.return_value.json.return_value = {"predictions": [dict(BOX)]}
+        group = client.predict(np.full(64, 84, np.uint8))
+        rendered = self._save(group[0])
+        dims = group.image_dims
+        self.assertEqual(rendered.shape, (int(dims["height"]), int(dims["width"]), 3))
+        self.assertTrue(np.all(rendered == 84))
+
     def test_object_detection_draws_the_label_on_its_background(self):
         import cv2
         import numpy as np
