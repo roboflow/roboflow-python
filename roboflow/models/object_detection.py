@@ -157,16 +157,28 @@ class ObjectDetectionModel(InferenceModel):
             >>> prediction = model.predict("YOUR_IMAGE.jpg")
         """
         # Generate url before predicting
-        self.__generate_url(
-            format=format,
-            classes=classes,
-            overlap=overlap,
-            confidence=confidence,
-            stroke=stroke,
-            labels=labels,
-        )
+        # URL construction mutates the model. Keep that state private until
+        # this call has finished encoding, posting and decoding its response.
+        request = copy.copy(self)
+        options = {
+            "format": format,
+            "classes": classes,
+            "overlap": overlap,
+            "confidence": confidence,
+            "stroke": stroke,
+            "labels": labels,
+        }
+        overrides = {key: value for key, value in options.items() if value is not None}
+        request.__generate_url(**overrides)
+        try:
+            return request.__predict(image_path, hosted)
+        finally:
+            # Preserve sequential calls' sticky options (also on HTTP errors)
+            # without writing back defaults inherited at the start of the call.
+            self.__dict__.update(overrides, api_url=request.api_url)
 
-        # Check if image exists at specified path or URL or is an array
+    def __predict(self, image_path, hosted):
+        """Send one prediction using this call's snapshot of the model options."""
         if hasattr(image_path, "__len__") is True:
             pass
         else:
