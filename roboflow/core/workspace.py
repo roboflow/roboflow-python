@@ -18,8 +18,11 @@ from roboflow.adapters import rfapi, vision_events_api
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError, RoboflowError
 from roboflow.config import API_URL, APP_URL, DEMO_KEYS
 from roboflow.util import http
+from roboflow.util.redact import redact_api_key
 
 if TYPE_CHECKING:
+    from roboflow.core.cloud_streaming import CloudStreamingClient
+    from roboflow.core.custom_blocks import CustomBlocks
     from roboflow.core.device import Device
     from roboflow.core.model_eval import ModelEval
     from roboflow.core.workflow_evals import WorkflowEvals
@@ -50,6 +53,13 @@ class Workspace:
 
         else:
             raise ValueError("A valid API key must be provided.")
+
+    @property
+    def cloud_streaming(self) -> CloudStreamingClient:
+        """Manage this workspace's Cloud Streaming sources, jobs and results."""
+        from roboflow.core.cloud_streaming import CloudStreamingClient
+
+        return CloudStreamingClient(api_key=self.__api_key, workspace=self.url)
 
     def list_projects(self):
         """
@@ -707,7 +717,7 @@ class Workspace:
                 annotation_msg = f"annotations = ERR: {e.message}"
                 print(f"{image_msg} / {annotation_msg}")
             except Exception as e:
-                print(f"[ERR] {image_path} ({e})")
+                print(f"[ERR] {image_path} ({redact_api_key(str(e))})")
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
             list(executor.map(_upload, images))
@@ -940,7 +950,7 @@ class Workspace:
         try:
             res.raise_for_status()
         except Exception as e:
-            error_message = str(e)
+            error_message = redact_api_key(str(e))
             status_code = str(res.status_code)
 
             print("\n\033[91m❌ ERROR\033[0m: Failed to get model deployment URL")
@@ -964,7 +974,7 @@ class Workspace:
                 )
 
         except Exception as e:
-            print(f"An error occured when uploading the model: {e}")
+            print(f"An error occured when uploading the model: {redact_api_key(str(e))}")
 
     def search(
         self,
@@ -1693,6 +1703,12 @@ class Workspace:
 
         info = rfapi.get_model_eval(self.__api_key, self.url, eval_id)
         return ModelEval(self.__api_key, self.url, info.get("id", eval_id), info=info)
+
+    def custom_blocks(self) -> "CustomBlocks":
+        """Manage versioned Python blocks, saved tests and Workflow pins in this workspace."""
+        from roboflow.core.custom_blocks import CustomBlocks
+
+        return CustomBlocks(self.__api_key, self.url)
 
     def workflow_evals(self) -> "WorkflowEvals":
         """Return a client for this workspace's Workflow Evals.

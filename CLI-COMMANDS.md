@@ -529,6 +529,29 @@ roboflow eval compare --project my-project --version 3 --frontier-metric mAP5095
 Reads existing evaluations; does not start new ones. Requires `model-eval:read`
 and workspace Model Evaluation access.
 
+### Custom Blocks
+
+Use a workspace-wide credential. A workspace API key owns its private drafts.
+Review the check report before publishing. Running tests executes Python on Serverless.
+
+```bash
+roboflow folder list --json
+roboflow custom-block access --folder-id "$FOLDER_ID" --json
+roboflow custom-block list --json
+roboflow custom-block get "$BLOCK_ID" --block-version 1 --json
+roboflow custom-block run-tests "$BLOCK_ID" --body '{"version":1,"draftId":null}' --json
+roboflow custom-block check "$BLOCK_ID" --body @draft-target.json --json
+roboflow custom-block preview-video "$BLOCK_ID" --body @clip.json --json
+```
+
+Use `folderId` in the draft body to create a block in a folder. To move a published
+block, review `usage` and check access in both libraries. Run
+`roboflow custom-block move "$BLOCK_ID" --body @move.json --yes --json` with
+`expectedVersion`, `expectedFolderId` and `folderId`. Use `null` for the workspace
+library. Existing pins keep their embedded code.
+
+See the [Custom Block library](https://docs.roboflow.com/workflows/build/custom-block-library) for request fields and version upgrades.
+
 ### Evaluate Workflows (Workflow Evals)
 
 ```bash
@@ -543,10 +566,13 @@ roboflow workflow-eval dataset create --body @dataset.json
 roboflow workflow-eval case upload ./image.png --dataset <dataset-id>   # prints artifactId
 roboflow workflow-eval case add --dataset <dataset-id> --body @case.json
 roboflow workflow-eval case import --dataset <dataset-id> --input-field image --from-dataset my-project:valid
+roboflow workflow-eval case list --dataset <dataset-id> --include-inputs --json
 roboflow workflow-eval create --name "Answer accuracy" --spec <spec-id> --dataset <dataset-id>
 
 # Bind a Workflow, run it, and read results.
 roboflow workflow-eval binding suggest --spec <spec-id> --dataset <dataset-id> --workflow <workflow-id> --json
+# Check the saved Workflows and bindings before starting a Run.
+roboflow workflow-eval run readiness --eval <eval-id> --json
 roboflow workflow-eval run start --eval <eval-id> --body @run.json --wait
 roboflow workflow-eval execution overview <execution-id> --eval <eval-id> --run <run-id> --json
 roboflow workflow-eval execution results <execution-id> --eval <eval-id> --run <run-id> --failed-check

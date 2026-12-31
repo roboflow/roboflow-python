@@ -32,6 +32,7 @@ nav:
       - Models: core/model.md
       - Projects: core/project.md
       - Workspaces: core/workspace.md
+      - Cloud Streaming: core/cloud-streaming.md
       - Versions: core/version.md
       - Trainings: core/training.md
     - Models:
