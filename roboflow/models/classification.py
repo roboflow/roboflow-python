@@ -1,4 +1,5 @@
 import base64
+import copy
 import io
 import json
 import os
@@ -83,7 +84,17 @@ class ClassificationModel(InferenceModel):
 
             >>> prediction = model.predict("YOUR_IMAGE.jpg")
         """
-        self.__generate_url()
+        # URL construction mutates the model. Keep it private to this call
+        # while validating, encoding and posting the image.
+        request = copy.copy(self)
+        request.__generate_url()
+        try:
+            return request.__predict(image_path, hosted)
+        finally:
+            self.api_url = request.api_url
+
+    def __predict(self, image_path, hosted):
+        """Send one prediction using this call's private request URL."""
         self.__exception_check(image_path_check=image_path)
         # If image is local image
         if not hosted:

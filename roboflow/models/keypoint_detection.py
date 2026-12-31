@@ -1,4 +1,5 @@
 import base64
+import copy
 import io
 import json
 import os
@@ -83,10 +84,21 @@ class KeypointDetectionModel(InferenceModel):
 
             >>> prediction = model.predict("YOUR_IMAGE.jpg")
         """
-        if confidence is not None:
-            self.confidence = confidence
+        # URL construction mutates the model. Keep it private to this call
+        # while validating, encoding and posting the image.
+        request = copy.copy(self)
+        request.__generate_url(confidence=confidence)
+        try:
+            return request.__predict(image_path, hosted)
+        finally:
+            # Preserve the threshold for subsequent calls, even on HTTP
+            # errors. An omitted override must not restore an old default.
+            if confidence is not None:
+                self.confidence = confidence
+            self.api_url = request.api_url
 
-        self.__generate_url(confidence=confidence)
+    def __predict(self, image_path, hosted):
+        """Send one prediction using this call's private request URL."""
         self.__exception_check(image_path_check=image_path)
         # If image is local image
         if not hosted:
