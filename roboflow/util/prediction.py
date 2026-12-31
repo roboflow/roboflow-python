@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import math
 import os
 import re
 import urllib.parse
@@ -60,6 +61,36 @@ def plot_image(image_path, *, numpy_image_is_bgr=False):
     return figure, axes
 
 
+def _is_oriented(prediction):
+    """Identify native OBB rows in both raw dictionaries and Prediction objects."""
+    row = prediction.json_prediction if isinstance(prediction, Prediction) else prediction
+    return row["prediction_type"] == OBJECT_DETECTION_MODEL and row.get("obb") is not None and "heading" in row
+
+
+def _obb_geometry(prediction):
+    """Return the four corners and optional front segment in image coordinates."""
+    # The angle is clockwise in radians in a y-down image. The front is
+    # along the local +x axis, even when the width is the shorter side.
+    cx, cy, width, height, angle = prediction["obb"]
+    c, s = math.cos(angle), math.sin(angle)
+    w, h = width / 2, height / 2
+    corners = [(cx + x * c - y * s, cy + x * s + y * c) for x, y in ((-w, -h), (w, -h), (w, h), (-w, h))]
+    front = [(cx, cy), (cx + w * c, cy + w * s)] if prediction["heading"] else None
+    return corners, front
+
+
+def _draw_obb(image, prediction, stroke):
+    """Draw native OBB geometry, rounding only for OpenCV rasterization."""
+    import cv2
+    import numpy as np
+
+    color = prediction._save_color(prediction["class"])
+    corners, front = _obb_geometry(prediction)
+    cv2.polylines(image, [np.rint(corners).astype(np.int32)], isClosed=True, color=color, thickness=stroke)
+    if front:
+        cv2.polylines(image, [np.rint(front).astype(np.int32)], isClosed=False, color=color, thickness=stroke)
+
+
 def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=None):
     """
     Helper method to plot annotations
@@ -82,8 +113,12 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
         if prediction["class"] in colors.keys():
             stroke_color = colors[prediction["class"]]
 
-        # Get height, width, and center coordinates of prediction
-        if prediction is not None:
+        if _is_oriented(prediction):
+            corners, front = _obb_geometry(prediction)
+            axes.add_patch(patches.Polygon(corners, linewidth=stroke, edgecolor=stroke_color, facecolor="none"))
+            if front:
+                axes.plot(*zip(*front), color=stroke_color, linewidth=stroke, scalex=False, scaley=False)
+        else:
             height = prediction["height"]
             width = prediction["width"]
             x = prediction["x"]
@@ -226,7 +261,9 @@ class Prediction:
 
         image = self.__load_image()
 
-        if self["prediction_type"] in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
+        if _is_oriented(self):
+            _draw_obb(image, self, stroke)
+        elif self["prediction_type"] in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
             # Get different dimensions/coordinates
             x = self["x"]
             y = self["y"]
@@ -432,7 +469,9 @@ class PredictionGroup:
         # Iterate through predictions and add prediction to image
         for prediction in self.predictions:
             # Check what type of prediction it is
-            if self.base_prediction_type in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
+            if _is_oriented(prediction):
+                _draw_obb(image, prediction, stroke)
+            elif self.base_prediction_type in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
                 # Get different dimensions/coordinates
                 x = prediction["x"]
                 y = prediction["y"]
