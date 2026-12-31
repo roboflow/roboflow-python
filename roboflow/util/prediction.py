@@ -326,10 +326,14 @@ class Prediction:
 
 
 class PredictionGroup:
+    # Older serialized groups lack channel metadata, just like Prediction.
+    _numpy_image_is_bgr = False
+
     def __init__(self, image_dims, image_path, *args, numpy_image_is_bgr=False):
         """
         :param args: The prediction(s) to be added to the prediction group
-        :param numpy_image_is_bgr: Use OpenCV channel order for array inputs. Defaults to RGB.
+        :param numpy_image_is_bgr: Use OpenCV channel order for array inputs. The first prediction
+            can also supply this flag. Otherwise arrays default to RGB.
         """
         # List of predictions (core of the PredictionGroup)
         self.predictions = []
@@ -341,16 +345,16 @@ class PredictionGroup:
         self.base_prediction_type = ""
 
         self.image_dims = image_dims
-        # Iterate through the arguments
-        for index, prediction in enumerate(args):
-            # Set base image path based on first prediction
-            if index == 0:
-                self.base_image_path = prediction["image_path"]
-                self.base_prediction_type = prediction["prediction_type"]
-            # If not a Prediction object then do not allow into the prediction group
+        for prediction in args:
             self.__exception_check(is_prediction_check=prediction)
-            # Add prediction to prediction group otherwise
+            if not self.predictions:
+                self._set_base_prediction(prediction)
             self.predictions.append(prediction)
+
+    def _set_base_prediction(self, prediction):
+        self.base_image_path = prediction["image_path"]
+        self.base_prediction_type = prediction["prediction_type"]
+        self._numpy_image_is_bgr = self._numpy_image_is_bgr or prediction._numpy_image_is_bgr
 
     def add_prediction(self, prediction=None):
         """
@@ -370,8 +374,7 @@ class PredictionGroup:
         if self.__len__() > 0:
             self.__exception_check(image_path_check=prediction["image_path"])
         else:
-            self.base_image_path = prediction["image_path"]
-            self.base_prediction_type = prediction["prediction_type"]
+            self._set_base_prediction(prediction)
         # Append prediction to group
         self.predictions.append(prediction)
 
@@ -379,7 +382,7 @@ class PredictionGroup:
         import matplotlib.pyplot as plt
 
         if len(self) > 0:
-            use_bgr = getattr(self, "_numpy_image_is_bgr", False) or self[0]._numpy_image_is_bgr
+            use_bgr = self._numpy_image_is_bgr or self[0]._numpy_image_is_bgr
             _, axes = plot_image(self.base_image_path, numpy_image_is_bgr=use_bgr)
             for single_prediction in self:
                 plot_annotation(axes, single_prediction, stroke, colors=single_prediction.colors)
@@ -560,16 +563,19 @@ class PredictionGroup:
                     + ")"
                 )
 
-        # Gives user warning that base path is not equal to image path
-        if image_path_check is not None:
-            if self.base_image_path != image_path_check:
-                warnings.warn(
-                    "This prediction has a different image path ("
-                    + image_path_check
-                    + ") than the prediction group base image path ("
-                    + self.base_image_path
-                    + ")"
-                )
+        # Frames are sources, not pixel values. Comparing arrays elementwise
+        # is ambiguous, and two distinct frames can have identical pixels.
+        if image_path_check is not None and image_path_check is not self.base_image_path:
+            if isinstance(image_path_check, (str, os.PathLike)) and isinstance(
+                self.base_image_path, (str, os.PathLike)
+            ):
+                if image_path_check != self.base_image_path:
+                    warnings.warn(
+                        f"This prediction has a different image path ({image_path_check}) "
+                        f"than the prediction group base image path ({self.base_image_path})"
+                    )
+            else:
+                warnings.warn("This prediction has a different image source than the prediction group")
 
     def json(self):
         prediction_group_json = {"predictions": []}
