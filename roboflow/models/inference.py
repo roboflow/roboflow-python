@@ -57,6 +57,20 @@ class InferenceModel:
             self.version = version_info[2]
             self.colors = {} if colors is None else colors
 
+    @staticmethod
+    def _hosted_image_dimensions(result):
+        """Read hosted dimensions for models that use "0" for missing values."""
+        image = result.get("image")
+        dims = {"width": "0", "height": "0"}
+        if isinstance(image, dict):
+            for key in dims:
+                value = image.get(key)
+                if isinstance(value, float) and value.is_integer():
+                    value = int(value)
+                if isinstance(value, (int, str)) and str(value).isdecimal():
+                    dims[key] = str(value)
+        return dims
+
     def __get_image_params(self, image_path):
         """
         Get parameters about an image (i.e. dimensions) for use in an inference request.

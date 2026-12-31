@@ -242,7 +242,6 @@ class ObjectDetectionModel(InferenceModel):
         else:
             # Create API URL for hosted image (slightly different)
             self.api_url += "&image=" + urllib.parse.quote_plus(image_path)
-            image_dims = {"width": "0", "height": "0"}
             # POST to the API
             resp = http.post(self.api_url)
 
@@ -250,6 +249,8 @@ class ObjectDetectionModel(InferenceModel):
         # Return a prediction group if JSON data
         if self.format == "json":
             resp_json = resp.json()
+            if hosted:
+                image_dims = self._hosted_image_dimensions(resp_json)
 
             if resized and original_dimensions is not None:
                 new_preds = []
