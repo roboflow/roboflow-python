@@ -48,6 +48,8 @@ def parsefolder(folder, is_classification=False):
     if not _map_annotations_to_images_1to1(images, annotations):
         annotations = _loadAnnotations(folder, annotations)
         _map_annotations_to_images_1tomany(images, annotations)
+    elif not is_classification:
+        _map_remaining_coco(folder, images, annotations)
     if is_classification:
         # A shared CSV can target a split without living in it. An unrelated
         # class folder with its own CSV does not establish a split layout.
@@ -357,6 +359,99 @@ def _build_image_and_annotation_maps(annotationFiles):
     return imgRefMap, annotationMap
 
 
+def _map_remaining_coco(folder, images, annotations):
+    """Match shared COCO rows alongside sidecars without reusing a label across splits."""
+    manifests = {}
+    for ann in annotations:
+        if ann["extension"] != ".json":
+            continue
+        # Don't add parsed data to a JSON sidecar sent directly to the server.
+        manifest = ann.copy()
+        try:
+            _loadAnnotations(folder, [manifest])
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Unrelated JSON files weren't required for sidecar uploads.
+            continue
+        if manifest.get("parsedType") == "coco" and isinstance(manifest["parsed"].get("categories"), list):
+            manifests[ann["file"]] = manifest
+    if not manifests:
+        return
+
+    # A manifest can itself share a stem with an image and hide its real sidecar.
+    for image in images:
+        image.pop("annotationfile", None)
+    sidecars = [a for a in annotations if a["file"] not in manifests]
+    _map_annotations_to_images_1to1(images, sidecars)
+    stems = Counter(image["fullkey"] for image in images)
+    for image in images:
+        if "annotationfile" in image and stems[image["fullkey"]] > 1:
+            sidecar = image["annotationfile"]["file"]
+            raise ValueError(f"Ambiguous sidecar {sidecar}: multiple images have the same stem")
+
+    # Index both COCO spellings, keeping the directory when a reference omits
+    # the extension. A stem can name several files and must not pick one by order.
+    aliases = defaultdict(list)
+    paths_by_name = defaultdict(list)
+    for image in images:
+        for key in {image["name"], posixpath.splitext(image["name"])[0], image["key"]}:
+            alias = posixpath.join(image["dirname"], key)
+            if alias not in aliases:
+                paths_by_name[key].append(alias)
+            aliases[alias].append(image)
+
+    for manifest in manifests.values():
+        parsed = manifest["parsed"]
+        rows = defaultdict(list)
+        for annotation in parsed["annotations"]:
+            rows[annotation["image_id"]].append(annotation)
+        seen_ids = set()
+        for ref in parsed["images"]:
+            if ref["id"] in seen_ids:
+                raise ValueError(f"Duplicate image ID {ref['id']} in {manifest['file']}")
+            seen_ids.add(ref["id"])
+            name = _patch_sep(ref["file_name"])
+            target, _ = _resolve_image_reference(name, manifest, aliases, paths_by_name, {})
+            # A flattened export can keep the original subdirectory in file_name.
+            basename = posixpath.basename(name)
+            if target is None and "/" in name and len(paths_by_name.get(basename, [])) == 1:
+                candidate = paths_by_name[basename][0]
+                split = _directory_split(posixpath.dirname(name)) or _directory_split(manifest["dirname"])
+                if split is None or _directory_split(posixpath.dirname(candidate)) in (None, split):
+                    target = candidate
+            if target is None:
+                continue
+            if len(aliases[target]) != 1:
+                raise ValueError(f"Ambiguous image {name!r} in {manifest['file']}")
+            image = aliases[target][0]
+            if "annotationfile" in image:
+                raise ValueError(f"Ambiguous annotations for {image['file']}: also referenced by {manifest['file']}")
+            image["annotationfile"] = _coco_annotation(parsed, ref, rows[ref["id"]])
+
+
+def _coco_annotation(parsed, image_ref, annotations_for_image):
+    """Serialize one COCO image using the upload API's empty-image convention."""
+    # workaround to make Annotations.js correctly identify this as coco in the backend
+    fake_annotation = {
+        "id": 999999999,
+        "image_id": 999999999,
+        "category_id": 0,
+        "area": 1,
+        "segmentation": [],
+        "iscrowd": 0,
+    }
+    _annotation = {"name": "annotation.coco.json"}
+    _annotation["rawText"] = json.dumps(
+        {
+            "info": parsed.get("info", {}),
+            "licenses": parsed.get("licenses", []),
+            "categories": parsed["categories"],
+            "images": [image_ref],
+            "annotations": annotations_for_image or [fake_annotation],
+        }
+    )
+    return _annotation
+
+
 def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotationMap, references):
     parsed = annotation["parsed"]
     if format == "coco":
@@ -370,27 +465,8 @@ def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotatio
             or imgRefMap.get(f"{annotation['file']}/{image['key']}")
         )
         if imgReference:
-            # workaround to make Annotations.js correctly identify this as coco in the backend
-            fake_annotation = {
-                "id": 999999999,
-                "image_id": 999999999,
-                "category_id": 0,
-                "area": 1,
-                "segmentation": [],
-                "iscrowd": 0,
-            }
-            _annotation = {"name": "annotation.coco.json"}
-            annotations_for_image = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
-            _annotation["rawText"] = json.dumps(
-                {
-                    "info": parsed.get("info", {}),
-                    "licenses": parsed.get("licenses", []),
-                    "categories": parsed["categories"],
-                    "images": [imgReference],
-                    "annotations": annotations_for_image or [fake_annotation],
-                }
-            )
-            return _annotation
+            rows = annotationMap.get(f"{annotation['file']}/{imgReference['id']}", [])
+            return _coco_annotation(parsed, imgReference, rows)
     elif format == "createml":
         imgReferences = [i for i in parsed if isinstance(i.get("image"), str) and i["image"] in references]
         if len(imgReferences) > 1:
