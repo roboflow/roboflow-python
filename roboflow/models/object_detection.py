@@ -11,7 +11,7 @@ from PIL import Image
 from roboflow.config import OBJECT_DETECTION_MODEL, OBJECT_DETECTION_URL
 from roboflow.models.inference import InferenceModel
 from roboflow.util import http
-from roboflow.util.image_utils import check_image_url, open_local_prediction_image
+from roboflow.util.image_utils import _open_prediction_upload, _prediction_array, check_image_url
 from roboflow.util.prediction import PredictionGroup
 from roboflow.util.versions import print_warn_for_wrong_dependencies_versions
 
@@ -184,7 +184,7 @@ class ObjectDetectionModel(InferenceModel):
             )
 
             if isinstance(image_path, str):
-                with open_local_prediction_image(image_path) as source:
+                with _open_prediction_upload(image_path) as source:
                     image = source.convert("RGB")
                 dimensions = image.size
                 original_dimensions = copy.deepcopy(dimensions)
@@ -222,7 +222,7 @@ class ObjectDetectionModel(InferenceModel):
                 }
             elif isinstance(image_path, np.ndarray):
                 # Performing inference on a OpenCV2 frame
-                retval, buffer = cv2.imencode(".jpg", image_path)
+                retval, buffer = cv2.imencode(".jpg", _prediction_array(image_path))
                 if image_path.ndim >= 2:
                     height, width = image_path.shape[:2]
                 else:

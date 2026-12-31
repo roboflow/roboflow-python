@@ -12,7 +12,7 @@ from tqdm import tqdm
 
 from roboflow.config import API_URL
 from roboflow.util import http
-from roboflow.util.image_utils import open_local_prediction_image, validate_image_path
+from roboflow.util.image_utils import _open_prediction_upload, _prediction_array, validate_image_path
 from roboflow.util.prediction import PredictionGroup
 
 SUPPORTED_ROBOFLOW_MODELS = ["batch-video"]
@@ -73,12 +73,12 @@ class InferenceModel:
         import numpy as np
 
         if isinstance(image_path, np.ndarray):
-            source = Image.fromarray(image_path)
+            source = Image.fromarray(_prediction_array(image_path))
         else:
             validate_image_path(image_path)
             if urllib.parse.urlparse(image_path).scheme in ("http", "https"):
                 return {"image": image_path}, {}, None
-            source = open_local_prediction_image(image_path)
+            source = _open_prediction_upload(image_path)
 
         buffered = io.BytesIO()
         with source as image:

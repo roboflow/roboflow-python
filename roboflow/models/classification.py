@@ -8,7 +8,7 @@ from typing import Optional
 from roboflow.config import CLASSIFICATION_MODEL, SERVERLESS_URL
 from roboflow.models.inference import InferenceModel
 from roboflow.util import http
-from roboflow.util.image_utils import check_image_url, open_local_prediction_image
+from roboflow.util.image_utils import _open_prediction_upload, check_image_url
 from roboflow.util.prediction import PredictionGroup
 
 
@@ -88,7 +88,7 @@ class ClassificationModel(InferenceModel):
         # If image is local image
         if not hosted:
             # Open Image in RGB Format
-            with open_local_prediction_image(image_path) as source:
+            with _open_prediction_upload(image_path) as source:
                 image = source.convert("RGB")
             # Create buffer
             buffered = io.BytesIO()
