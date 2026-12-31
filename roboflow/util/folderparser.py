@@ -42,10 +42,11 @@ def parsefolder(folder, is_classification=False):
     _add_indices(images)
     _decide_split(images)
     annotations = [f for f in files if f["extension"] in ANNOTATION_EXTENSIONS]
-    labelmaps = [f for f in files if f["extension"] in LABELMAPS_EXTENSIONS]
-    labelmaps = _load_labelmaps(folder, labelmaps)
-    _map_labelmaps_to_annotations(annotations, labelmaps)
-    if not _map_annotations_to_images_1to1(images, annotations):
+    if _map_annotations_to_images_1to1(images, annotations):
+        labelmaps = [f for f in files if f["extension"] in LABELMAPS_EXTENSIONS]
+        matched = (image["annotationfile"] for image in images if "annotationfile" in image)
+        _map_labelmaps_to_annotations(matched, _load_labelmaps(folder, labelmaps))
+    else:
         annotations = _loadAnnotations(folder, annotations)
         _map_annotations_to_images_1tomany(images, annotations)
     if is_classification:
@@ -512,26 +513,53 @@ def _guessAnnotationFileFormat(parsed, extension):
     return None
 
 
+def _resolve_labelmap(candidates):
+    """Require a single effective class mapping in the selected directory."""
+    for candidate in candidates:
+        if "error" in candidate:
+            raise candidate["error"]
+
+    first = candidates[0]
+    for other in candidates[1:]:
+        if other["payload"] != first["payload"]:
+            raise image_utils.AmbiguousLabelMapError(
+                f"Conflicting label maps: {first['file']} and {other['file']}. Keep one class mapping per directory."
+            )
+    return first["labelmap"]
+
+
 def _map_labelmaps_to_annotations(annotations, labelmaps):
     if not labelmaps:
         return
-    labelmapmap = {lm["dirname"]: lm for lm in labelmaps}
-    rootLabelmap = labelmapmap.get("/")
-    if len(labelmapmap) < len(labelmaps):
-        print("warning: unexpectedly found multiple labelmaps per directory")
-        print([lm["file"] for lm in labelmaps])
+    by_directory = defaultdict(list)
+    unusable = set()
+    for labelmap in labelmaps:
+        if "error" not in labelmap:
+            # Compare the upload payload: YAML true and 1 compare equal in Python.
+            # Non-serializable metadata (e.g. dates) must not shadow a usable map.
+            try:
+                labelmap["payload"] = json.dumps(labelmap["labelmap"], sort_keys=True)
+            except (TypeError, ValueError):
+                unusable.add(labelmap["dirname"])
+                continue
+        by_directory[labelmap["dirname"]].append(labelmap)
+
+    resolved = {}
     for ann in annotations:
-        labelmap = labelmapmap.get(ann["dirname"]) or rootLabelmap
-        if labelmap:
-            if "error" in labelmap:
-                raise labelmap["error"]
-            ann["labelmap"] = labelmap["labelmap"]
+        directory = ann["dirname"] if ann["dirname"] in by_directory else "/"
+        if directory not in by_directory:
+            if ann["dirname"] in unusable or "/" in unusable:
+                raise ValueError(f"No JSON-compatible label map for {ann['file']}")
+            continue
+        if directory not in resolved:
+            resolved[directory] = _resolve_labelmap(by_directory[directory])
+        ann["labelmap"] = resolved[directory]
 
 
 def _load_labelmaps(folder, labelmaps):
     for labelmap in labelmaps:
         try:
-            labelmap["labelmap"] = image_utils.load_labelmap(f"{folder}{labelmap['file']}")
+            labelmap["labelmap"] = image_utils._load_labelmap(f"{folder}{labelmap['file']}", for_folder=True)
         except image_utils.AmbiguousLabelMapError as error:
             # Ignore unrelated YAML files, but fail if this map is selected.
             labelmap["error"] = error
