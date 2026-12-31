@@ -5,6 +5,7 @@ import os
 import urllib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import BinaryIO
 
 # Third-party imports
 import pillow_avif  # type: ignore[import-untyped]
@@ -86,8 +87,27 @@ def validate_image_path(image_path):
         raise Exception(f"Image does not exist at {image_path}!")
 
 
-def _oriented_jpeg(image: Image.Image) -> Image.Image | None:
-    if image.format != "JPEG" or not (raw_exif := image.info.get("exif")):
+def _png_exif(stream: BinaryIO) -> bytes | None:
+    """Find eXIf even after IDAT or later animation frames, without decoding them."""
+    stream.seek(8)  # PNG signature
+    while len(chunk := stream.read(8)) == 8:
+        length = int.from_bytes(chunk[:4], "big")
+        if chunk[4:] == b"eXIf":
+            # Do not allocate based on an unchecked chunk length.
+            start = stream.tell()
+            if stream.seek(0, os.SEEK_END) - start < length + 4:
+                return None
+            stream.seek(start)
+            return b"Exif\x00\x00" + stream.read(length)
+        if chunk[4:] == b"IEND":
+            break
+        stream.seek(length + 4, os.SEEK_CUR)  # data and CRC
+    return None
+
+
+def _oriented_image(image: Image.Image) -> Image.Image | None:
+    """Apply explicit EXIF orientation to supported local prediction images."""
+    if image.format not in ("JPEG", "PNG", "WEBP") or not (raw_exif := image.info.get("exif")):
         return None
     # getexif() can synthesize orientation from XMP even without an EXIF orientation.
     exif = Image.Exif()
@@ -102,8 +122,14 @@ def _oriented_jpeg(image: Image.Image) -> Image.Image | None:
 @contextmanager
 def open_local_prediction_image(image_path: str) -> Iterator[Image.Image]:
     """Read local prediction pixels in their display orientation."""
-    with Image.open(image_path) as image:
-        oriented = _oriented_jpeg(image)
+    with open(image_path, "rb") as stream, Image.open(stream) as image:
+        if image.format == "PNG" and "exif" not in image.info:
+            position = stream.tell()
+            raw_exif = _png_exif(stream)
+            stream.seek(position)
+            if raw_exif:
+                image.info["exif"] = raw_exif
+        oriented = _oriented_image(image)
         if oriented is None:
             yield image
         else:
@@ -121,10 +147,18 @@ def load_local_prediction_bgr(image_path):
     except OSError:
         return cv2.imread(image_path)
     with stream:
-        # Inspect only JPEGs; other OpenCV-supported formats need no Pillow decoder.
-        if stream.read(3) == b"\xff\xd8\xff":
+        header = stream.read(12)
+        png_exif = _png_exif(stream) if header.startswith(b"\x89PNG\r\n\x1a\n") else None
+        webp = header.startswith(b"RIFF") and header[8:] == b"WEBP"
+        if webp:
+            # Only extended WebP files with the EXIF feature flag need Pillow.
+            chunk = stream.read(9)
+            webp = len(chunk) == 9 and chunk[:4] == b"VP8X" and bool(chunk[8] & 0x08)
+        if png_exif or webp or header.startswith(b"\xff\xd8\xff"):
             with Image.open(stream) as source:
-                oriented = _oriented_jpeg(source)
+                if png_exif:
+                    source.info["exif"] = png_exif
+                oriented = _oriented_image(source)
             if oriented is not None:
                 with oriented:
                     return cv2.cvtColor(np.asarray(oriented.convert("RGB")), cv2.COLOR_RGB2BGR)

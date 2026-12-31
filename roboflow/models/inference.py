@@ -102,7 +102,7 @@ class InferenceModel:
 
         Args:
             image_path (str): path to the image you'd like to perform prediction on.
-                Local JPEG coordinates follow the EXIF display orientation.
+                Local JPEG, PNG and WebP coordinates follow the EXIF display orientation.
             prediction_type (str): type of prediction to perform
             **kwargs: Any additional kwargs will be turned into querystring params
 
