@@ -99,8 +99,7 @@ def _describe_file(f):
     name = f.split("/")[-1]
     dirname = os.path.dirname(f)
     fullkey, extension = os.path.splitext(f)
-    # Use case-insensitive replacement to support various directory naming conventions
-    # (e.g., "Images", "images", "IMAGES", "Labels", "labels", "LABELS")
+    # Keep the legacy descriptor for callers, but do not use this lossy key for pairing.
     fullkey2 = re.sub(r"/labels", "", fullkey, flags=re.IGNORECASE)
     fullkey2 = re.sub(r"/images", "", fullkey2, flags=re.IGNORECASE)
     key = os.path.splitext(name)[0]
@@ -115,6 +114,11 @@ def _describe_file(f):
     }
 
 
+def _layout_keys(key: str, directory: str) -> set[str]:
+    """Allow one layout directory to be absent without flattening the relative path."""
+    return {key} | {key[: m.start()] + key[m.end() :] for m in re.finditer(f"/{directory}(?=/)", key)}
+
+
 def _map_annotations_to_images_1to1(images, annotations):
     imgmap = {i["fullkey"]: i for i in images}
     countmapped = 0
@@ -123,32 +127,46 @@ def _map_annotations_to_images_1to1(images, annotations):
         if image:
             image["annotationfile"] = ann
             countmapped += 1
-    if countmapped > 0:
-        # Mixed YOLO layouts can have both adjacent and mirrored labels. Only
-        # pair explicit labels/images directories; never reuse an exact match.
-        image_counts = Counter(i["fullkey"] for i in images)
-        mirrors = defaultdict(list)
-        for ann in annotations:
-            key = ann["fullkey"]
-            if ann["extension"] != ".txt" or key in imgmap:
-                continue
+    # Prefer explicit YOLO mirrors in both mixed and fully mirrored layouts.
+    image_counts = Counter(i["fullkey"] for i in images)
+    mirrors = defaultdict(list)
+    fallback = []
+    for ann in annotations:
+        key = ann["fullkey"]
+        if key in imgmap:
+            continue
+        if ann["extension"] == ".txt":
             candidates = [
                 key[: match.start()] + "/images" + key[match.end() :] for match in re.finditer(r"/labels(?=/)", key)
             ]
             matches = [candidate for candidate in candidates if candidate in imgmap]
             if len(matches) == 1:
                 mirrors[matches[0]].append(ann)
-        for key, labels in mirrors.items():
-            if image_counts[key] == 1 and len(labels) == 1:
-                imgmap[key].setdefault("annotationfile", labels[0])
-        return True
-    imgmap = {i["fullkey2"]: i for i in images}
-    for ann in annotations:
-        image = imgmap.get(ann["fullkey2"])
-        if image:
-            image["annotationfile"] = ann
-            countmapped += 1
-    return countmapped > 0
+            if matches:
+                continue
+        fallback.append(ann)
+
+    for key, labels in mirrors.items():
+        if image_counts[key] == 1 and len(labels) == 1:
+            imgmap[key].setdefault("annotationfile", labels[0])
+    if countmapped or not fallback:
+        return any("annotationfile" in image for image in images)
+
+    # Retain one-sided layouts without letting them overwrite an explicit pair.
+    by_path = defaultdict(set)
+    for key in imgmap:
+        for alias in _layout_keys(key, "images"):
+            by_path[alias].add(key)
+    pending = defaultdict(list)
+    for ann in fallback:
+        paths = _layout_keys(ann["fullkey"], "labels")
+        targets = {key for path in paths for key in by_path.get(path, ())}
+        if len(targets) == 1:
+            pending[targets.pop()].append(ann)
+    for key, labels in pending.items():
+        if key not in mirrors and image_counts[key] == 1 and len(labels) == 1:
+            imgmap[key]["annotationfile"] = labels[0]
+    return any("annotationfile" in image for image in images)
 
 
 def _directory_split(directory):
