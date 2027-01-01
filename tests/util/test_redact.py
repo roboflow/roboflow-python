@@ -1,14 +1,17 @@
 import contextlib
 import io
+import traceback
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import requests
 import responses
 
 from roboflow.adapters.rfapi import AnnotationSaveError, ImageUploadError, RoboflowError
 from roboflow.util.redact import redact_api_key
 from tests.helpers import get_version
+from tests.test_workspace import _make_workspace
 
 API_KEY = "abc-DEF_123"
 
@@ -41,7 +44,7 @@ class TestErrorMessages(unittest.TestCase):
         self.assertNotIn(API_KEY, ImageUploadError(message).message)
         self.assertNotIn(API_KEY, AnnotationSaveError(message).message)
 
-    def test_version_deploy_error_is_printed_without_key(self) -> None:
+    def test_version_deploy_error_is_raised_without_key(self) -> None:
         bundle = SimpleNamespace(model_type="yolov8n", archive_path=SimpleNamespace(name="roboflow_deploy.zip"))
         stdout = io.StringIO()
         with (
@@ -54,10 +57,22 @@ class TestErrorMessages(unittest.TestCase):
                 "https://api.roboflow.com/Test Workspace Name/Test Project Name/1/uploadModel",
                 status=500,
             )
-            get_version(api_key=API_KEY).deploy("yolov8n", "weights-dir", "weights/best.pt")
+            with self.assertRaises(requests.HTTPError) as raised:
+                get_version(api_key=API_KEY).deploy("yolov8n", "weights-dir", "weights/best.pt")
 
-        self.assertIn("api_key=***", stdout.getvalue())
+        self.assertEqual(raised.exception.response.status_code, 500)
+        self.assertIn("api_key=***", str(raised.exception))
+        self.assertNotIn(API_KEY, "".join(traceback.format_exception(raised.exception)))
         self.assertNotIn(API_KEY, stdout.getvalue())
+
+    def test_workspace_upload_redacts_transport_errors_and_their_cause(self) -> None:
+        url = f"https://api.roboflow.com/ws/models/prepareUpload?api_key={API_KEY}"
+        error = requests.ConnectionError(f"Connection failed for {url}")
+        error.__cause__ = OSError(f"Connection lost: {url}")
+        with patch("roboflow.util.http.post", side_effect=error), self.assertRaises(requests.ConnectionError) as raised:
+            _make_workspace()._upload_zip("yolov8n", "weights-dir", ["project"], "model", "model.zip")
+        self.assertIn("api_key=***", str(raised.exception))
+        self.assertNotIn(API_KEY, "".join(traceback.format_exception(raised.exception)))
 
 
 if __name__ == "__main__":

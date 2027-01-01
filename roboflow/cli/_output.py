@@ -7,9 +7,10 @@ for failures so that ``--json`` mode works uniformly.
 from __future__ import annotations
 
 import contextlib
-import io
 import json
+import os
 import sys
+import tempfile
 from typing import Any, Iterator, Optional
 
 
@@ -231,8 +232,8 @@ def output_api_error(
 ) -> None:
     """Render a server-side error and exit with the correct code.
 
-    Maps an exception's HTTP status (carried as ``exc.status_code`` when the
-    raiser sets it — see ``_raise_for_trash_response`` in ``adapters.rfapi``)
+    Maps an exception's HTTP status (carried as ``exc.status_code`` or
+    ``exc.response.status_code`` for requests HTTP errors)
     to the per-CONTRIBUTING.md exit-code contract:
 
     * **401** → exit code 2 ("auth error"). ``auth_hint`` overrides ``hint``
@@ -250,6 +251,8 @@ def output_api_error(
     whether to retry vs. re-auth.
     """
     status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
     if status == 401:
         output_error(
             args,
@@ -276,7 +279,7 @@ def suppress_sdk_output(args: Any = None) -> Iterator[None]:
     are not useful CLI output in any mode.  The CLI controls its own
     output via ``output()`` and ``output_error()``.
     """
-    with contextlib.redirect_stdout(io.StringIO()):
+    with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
         yield
 
 
@@ -284,8 +287,8 @@ def suppress_sdk_output(args: Any = None) -> Iterator[None]:
 def sdk_output_to_stderr(args: Any) -> Iterator[None]:
     """Move SDK stdout output to stderr in ``--json`` mode.
 
-    Some SDK calls print progress or per-item status that is worth seeing,
-    for example the per-image results of a directory upload, so it is not
+    Some SDK calls print progress or status that is worth seeing,
+    for example the status URL of a search export, so it is not
     suppressed. With ``--json`` it goes to stderr, so that stdout carries
     only the JSON document written by ``output()``.
     """
@@ -294,3 +297,22 @@ def sdk_output_to_stderr(args: Any) -> Iterator[None]:
             yield
     else:
         yield
+
+
+@contextlib.contextmanager
+def upload_progress(args: Any) -> Iterator[None]:
+    """In JSON mode, replay progress on stderr only after the upload succeeds.
+
+    An upload can fail after printing many per-image results. Keep those off
+    the JSON error stream without holding the whole log in memory.
+    """
+    if not getattr(args, "json", False):
+        yield
+        return
+
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as progress:
+        with contextlib.redirect_stdout(progress), contextlib.redirect_stderr(progress):
+            yield
+        progress.seek(0)
+        for line in progress:
+            sys.stderr.write(_sanitize_credentials(line))

@@ -55,7 +55,12 @@ class TestJsonStdout(unittest.TestCase):
     def test_image_upload_directory(self, mock_rf_cls: MagicMock) -> None:
         from roboflow.cli.handlers.image import _handle_upload_directory
 
-        mock_rf_cls.return_value.workspace.return_value.upload_dataset.side_effect = _sdk_print
+        def upload_dataset(**kwargs: object) -> dict:
+            self.assertTrue(kwargs["return_summary"])
+            _sdk_print()
+            return {"uploaded": 1, "duplicates": 0}
+
+        mock_rf_cls.return_value.workspace.return_value.upload_dataset.side_effect = upload_dataset
         with tempfile.TemporaryDirectory() as tmpdir:
             with open(os.path.join(tmpdir, "a.jpg"), "w") as f:
                 f.write("x")

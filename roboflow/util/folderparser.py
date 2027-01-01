@@ -159,7 +159,7 @@ def _directory_split(directory):
     return None
 
 
-def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
+def _resolve_image_reference(reference, manifest, paths, paths_by_name, exact_coco_paths):
     """Prefer explicit paths, adjacent files, files in the same subtree, then a unique basename."""
     name = _patch_sep(reference)
     directory = manifest["dirname"]
@@ -194,7 +194,7 @@ def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
     if len(matches) > 1:
         # Only exact COCO paths outrank this fallback unconditionally; basename
         # and stem aliases must not hide an ambiguous row in another split.
-        if all("/" in p.lstrip("/") and p.lstrip("/") in coco for p in matches):
+        if all(p in exact_coco_paths for p in matches):
             return None, 0
         raise ValueError(
             f"Ambiguous image {reference!r} in {manifest['file']}: {', '.join(matches)}. Use a relative path."
@@ -206,27 +206,21 @@ def _resolve_image_reference(reference, manifest, paths, paths_by_name, coco):
 
 def _map_annotations_to_images_1tomany(images, annotationFiles):
     index = _build_image_to_annotationfile_index(annotationFiles)
-    imgRefMap, annotationMap = _build_image_and_annotation_maps(annotationFiles)
     paths = {im["file"] for im in images}
     paths_by_name = defaultdict(list)
+    paths_by_stem = defaultdict(list)
     for image in images:
         paths_by_name[image["name"]].append(image["file"])
+        paths_by_stem[image["key"]].append(image["file"])
+    imgRefMap, annotationMap = _build_image_and_annotation_maps(annotationFiles, paths, paths_by_name, paths_by_stem)
+    exact_coco_paths = {path for path, (_, _, rank) in imgRefMap.items() if rank == -1}
 
     # Resolve each distinct manifest/reference pair once. Different spellings of the
     # same path in one manifest can carry different boxes or prompts for that image.
     named = defaultdict(dict)
-    coco = {}
-    for reference, files in index.items():
-        for manifest in files:
-            if manifest["parsedType"] == "coco":
-                coco[reference] = manifest
-                break
-
     for reference, files in index.items():
         for filename, manifest in {f["file"]: f for f in files}.items():
-            if manifest["parsedType"] == "coco":
-                continue
-            target, rank = _resolve_image_reference(reference, manifest, paths, paths_by_name, coco)
+            target, rank = _resolve_image_reference(reference, manifest, paths, paths_by_name, exact_coco_paths)
             if target is not None:
                 previous, references = named[target].get(filename, (rank, set()))
                 references.add(reference)
@@ -236,17 +230,11 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
     order = {filename: i for i, filename in enumerate(by_path)}
     for image in tqdm(images):
         candidates = named.get(image["file"], {}).copy()
-        # COCO keeps the first matching manifest from its path/name/stem index.
-        rel_path = image["file"].lstrip("/")
-        for rank, key in ((-1, rel_path), (3, image["name"]), (4, image["key"])):
-            if key not in coco:
-                continue
-            filename = coco[key]["file"]
-            if rel_path == image["name"] and key == rel_path:
-                # A root image used the same lookup key for exact and bare references.
-                # Preserve file order for those bare rows, including a flattened COCO alias.
-                original = imgRefMap[f"{filename}/{key}"]["file_name"]
-                rank = 0 if _patch_sep(original).lstrip("/") == key else 3
+        if image["file"] in imgRefMap:
+            coco_manifest, _, rank = imgRefMap[image["file"]]
+            key = image["name"]
+            if image["dirname"] == "/" and rank != 4:
+                # Preserve file order for bare rows at the root, including a flattened COCO alias.
                 # A COCO alias must not turn a distant fallback into a tie with a local manifest.
                 best_bare = min((priority for priority, refs in candidates.values() if key in refs), default=None)
                 candidates = {
@@ -254,8 +242,7 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
                     for p, (priority, refs) in candidates.items()
                     if key not in refs or priority == best_bare
                 }
-            candidates[filename] = (rank, set())
-            break
+            candidates[coco_manifest["file"]] = (rank, set())
         if not candidates:
             continue
         best_rank = min(rank for rank, _ in candidates.values())
@@ -276,8 +263,8 @@ def _map_annotations_to_images_1tomany(images, annotationFiles):
 def _build_image_to_annotationfile_index(annotationFiles):
     """Create an index mapping possible image path keys to annotation files that reference them.
 
-    Keys include full relative path, basename, and stem to improve robustness across
-    different dataset layouts. Supports coco, createml, csv, multilabel_csv, jsonl.
+    COCO references are resolved separately against the actual image paths.
+    Supports createml, csv, multilabel_csv, jsonl.
     """
     index = defaultdict(list)
     for annotationFile in annotationFiles:
@@ -286,18 +273,7 @@ def _build_image_to_annotationfile_index(annotationFiles):
         if not parsedType or parsed is None:
             continue
 
-        if parsedType == "coco":
-            for imageRef in parsed.get("images", []):
-                file_name = _patch_sep(imageRef.get("file_name", "")).lstrip("/")
-                if not file_name:
-                    continue
-                basename = os.path.basename(file_name)
-                stem = os.path.splitext(basename)[0]
-                index[file_name].append(annotationFile)
-                index[basename].append(annotationFile)
-                index[stem].append(annotationFile)
-
-        elif parsedType == "createml":
+        if parsedType == "createml":
             for entry in parsed:
                 image_name = entry.get("image")
                 if not isinstance(image_name, str) or not image_name:
@@ -328,47 +304,50 @@ def _build_image_to_annotationfile_index(annotationFiles):
     return index
 
 
-def _build_image_and_annotation_maps(annotationFiles):
+def _build_image_and_annotation_maps(annotationFiles, paths, paths_by_name, paths_by_stem):
+    """Resolve COCO references once, retaining their priority relative to other manifests."""
     imgRefMap = {}
     annotationMap = defaultdict(list)
     for annFile in annotationFiles:
-        filename, parsed, parsedType = (
-            annFile["file"],
-            annFile["parsed"],
-            annFile["parsedType"],
-        )
-        if parsedType == "coco":
-            for imageRef in parsed["images"]:
-                # Normalize and index by multiple forms to improve matching robustness
-                file_name = _patch_sep(imageRef["file_name"]).lstrip("/")
-                basename = os.path.basename(file_name)
-                stem = os.path.splitext(basename)[0]
-
-                # Prefer full relative path, but also allow basename and stem
-                imgRefMap.update(
-                    {
-                        f"{filename}/{file_name}": imageRef,
-                        f"{filename}/{basename}": imageRef,
-                        f"{filename}/{stem}": imageRef,
-                    }
-                )
-            for annotation in parsed["annotations"]:
-                annotationMap[f"{filename}/{annotation['image_id']}"].append(annotation)
+        if annFile.get("parsedType") != "coco":
+            continue
+        filename, parsed = annFile["file"], annFile["parsed"]
+        for imageRef in parsed["images"]:
+            file_name = _patch_sep(imageRef["file_name"])
+            if not file_name:
+                continue
+            # Prefer paths relative to this COCO file, then dataset-root paths.
+            path = posixpath.normpath(posixpath.join(annFile["dirname"], file_name))
+            if path not in paths:
+                path = posixpath.normpath("/" + file_name.lstrip("/"))
+            if path in paths:
+                # Only exact paths below the root always outrank other manifests.
+                rank = -1 if posixpath.dirname(path) != "/" else 0
+            else:
+                basename = posixpath.basename(file_name)
+                matches = paths_by_name.get(basename, [])
+                rank = 3
+                if not matches:
+                    matches = paths_by_stem.get(posixpath.splitext(basename)[0].lower(), [])
+                    rank = 4
+                if not matches:
+                    continue
+                if len(matches) > 1:
+                    raise ValueError(f"Ambiguous COCO image '{file_name}' in '{filename}': use a relative image path")
+                path = matches[0]
+            if path in imgRefMap:
+                raise ValueError(f"Ambiguous COCO annotations for '{path}': multiple image references match")
+            imgRefMap[path] = (annFile, imageRef, rank)
+        for annotation in parsed["annotations"]:
+            annotationMap[f"{filename}/{annotation['image_id']}"].append(annotation)
     return imgRefMap, annotationMap
 
 
 def _filterIndividualAnnotations(image, annotation, format, imgRefMap, annotationMap, references):
     parsed = annotation["parsed"]
     if format == "coco":
-        rel_path = image["file"].lstrip("/")
-        imgReference = (
-            # Try matching by full relative path first
-            imgRefMap.get(f"{annotation['file']}/{rel_path}")
-            # Fallback: basename with extension
-            or imgRefMap.get(f"{annotation['file']}/{image['name']}")
-            # Fallback: stem (no extension)
-            or imgRefMap.get(f"{annotation['file']}/{image['key']}")
-        )
+        match = imgRefMap.get(image["file"])
+        imgReference = match[1] if match and match[0] is annotation else None
         if imgReference:
             # workaround to make Annotations.js correctly identify this as coco in the backend
             fake_annotation = {
