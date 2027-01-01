@@ -29,6 +29,95 @@ All notable changes to this project will be documented in this file.
 - Object detection preserves response coordinates when the input image was not
   resized, and rescales boxes using the actual dimensions sent to inference.
 
+## 1.10.0
+
+### Added
+
+- `Workspace.custom_blocks()` and `roboflow custom-block` manage Python drafts, tests, Serverless checks, publications and Workflow upgrade previews.
+
+## 1.9.0
+
+### Added
+
+- Inspect saved Workflow Eval Case inputs with `list_cases(..., include_inputs=True)`
+  or `roboflow workflow-eval case list --include-inputs`. By default, the list still omits inputs.
+- Check which Cases can run before starting a Workflow Eval with
+  `get_run_readiness(eval_id)` or `roboflow workflow-eval run readiness --eval <eval-id>`
+  ([#653](https://github.com/roboflow/roboflow-python/pull/653)).
+
+## 1.8.0
+
+### Added
+
+- Run Workflows and models on live cameras with [Cloud Streaming](https://github.com/roboflow/roboflow-python/blob/main/docs/core/cloud-streaming.md)
+  in both `roboflow` and `roboflow-slim`. Use `workspace.cloud_streaming` to manage
+  sources and camera groups, start and schedule jobs, subscribe to live results,
+  manage recordings and stop processing
+  ([#649](https://github.com/roboflow/roboflow-python/pull/649)).
+- Auto Label with a saved Workflow:
+  `Project.autolabel("batch-id", model="vehicle-detector", model_type="workflow", workflow_output="predictions", class_mapping={"car": "vehicle"})`
+  and `roboflow autolabel start --model-type workflow --workflow-output
+  predictions --class-mapping '{"car": "vehicle"}'`. `model` is the
+  Workflow's URL, `class_mapping` maps each class it outputs to a project
+  class (classes left out are dropped), and every mapped class starts at
+  `confidence` (0.5 when omitted) unless `confidence_thresholds` sets it.
+  `workflow_inputs` / `--workflow-inputs` fill the Workflow's other inputs
+  ([#594](https://github.com/roboflow/roboflow-python/pull/594)).
+- Label by Example:
+  `Project.autolabel("batch-id", model="gemini-4-argon-boxes", reference_examples=["image-id-1", "image-id-2"])`
+  and `roboflow autolabel start --reference-example image-id-1
+  --reference-example image-id-2` show the model up to 10 labeled images of
+  the project, with their boxes of the job's classes, before every image it
+  labels. `Project.autolabel_preview` and `roboflow autolabel preview` take
+  them too, and `roboflow autolabel models` marks the models that take them
+  (`takesReferenceExamples` in `Workspace.autolabel_models()`)
+  ([#595](https://github.com/roboflow/roboflow-python/pull/595)).
+
+### Changed
+
+- `PredictionGroup.save()` now draws bounding boxes in each class's project
+  color when available, instead of using blue for every class. Boxes without
+  a configured color still use blue
+  ([#618](https://github.com/roboflow/roboflow-python/pull/618)).
+
+### Fixed
+
+- Redact API keys from SDK errors and unhandled CLI failures. Keep CLI output
+  valid JSON when SDK calls print progress in `--json` mode
+  ([#548](https://github.com/roboflow/roboflow-python/pull/548), [#547](https://github.com/roboflow/roboflow-python/pull/547)).
+- Match annotations to the correct images in directory uploads, including YOLO
+  datasets with mixed-case folder names or labels in multiple locations.
+  Reject ambiguous YAML class mappings and accept missing COCO metadata
+  ([#602](https://github.com/roboflow/roboflow-python/pull/602), [#421](https://github.com/roboflow/roboflow-python/pull/421), [#612](https://github.com/roboflow/roboflow-python/pull/612), [#613](https://github.com/roboflow/roboflow-python/pull/613), [#584](https://github.com/roboflow/roboflow-python/pull/584)).
+- Send required headers on signed ZIP uploads, encode annotation query parameters,
+  and handle retry limits correctly when uploading annotations
+  ([#561](https://github.com/roboflow/roboflow-python/pull/561), [#622](https://github.com/roboflow/roboflow-python/pull/622), [#528](https://github.com/roboflow/roboflow-python/pull/528)).
+- Respect EXIF orientation for local JPEGs, support RGBA and palette inputs,
+  and use the dimensions returned by hosted prediction endpoints
+  ([#603](https://github.com/roboflow/roboflow-python/pull/603), [#600](https://github.com/roboflow/roboflow-python/pull/600), [#592](https://github.com/roboflow/roboflow-python/pull/592)).
+- Preserve dimensions and color order for NumPy frames, serialize their image
+  paths as `null`, and support saving predictions from these frames
+  ([#617](https://github.com/roboflow/roboflow-python/pull/617), [#608](https://github.com/roboflow/roboflow-python/pull/608), [#607](https://github.com/roboflow/roboflow-python/pull/607), [#601](https://github.com/roboflow/roboflow-python/pull/601)).
+- Align semantic masks with image coordinates, set the prediction group type
+  on the first addition, and report failed image writes
+  ([#616](https://github.com/roboflow/roboflow-python/pull/616), [#614](https://github.com/roboflow/roboflow-python/pull/614), [#615](https://github.com/roboflow/roboflow-python/pull/615)).
+- Classify each detected crop in two-stage inference, return JPEG bytes from
+  `TrainedModel.predict()` for image responses, and preserve the selected model
+  version for classification and keypoint video inference
+  ([#606](https://github.com/roboflow/roboflow-python/pull/606), [#611](https://github.com/roboflow/roboflow-python/pull/611), [#624](https://github.com/roboflow/roboflow-python/pull/624)).
+- Check download status before writing model weights and explain failures
+  when loading legacy YOLO checkpoints
+  ([#623](https://github.com/roboflow/roboflow-python/pull/623), [#523](https://github.com/roboflow/roboflow-python/pull/523)).
+- Read package metadata files as UTF-8 during installation and restore
+  the Quickstart and Changelog links in the SDK documentation
+  ([#599](https://github.com/roboflow/roboflow-python/pull/599), [#521](https://github.com/roboflow/roboflow-python/pull/521)).
+- The link that `Roboflow(api_key="YOUR_API_KEY")` prints, with a placeholder
+  instead of a key, now takes you to your API keys. It used to open a "Train a
+  Custom Model" dialog
+  ([#634](https://github.com/roboflow/roboflow-python/pull/634)).
+- Restore the SDK documentation build on Python 3.12 and check it on every pull request
+  ([#589](https://github.com/roboflow/roboflow-python/pull/589)).
+
 ## 1.7.5
 
 ### Added

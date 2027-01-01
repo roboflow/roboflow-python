@@ -69,5 +69,5 @@ class TestKeypointDetection(unittest.TestCase):
 
         responses.add(responses.POST, self.api_url, json={"error": "Invalid API key"}, status=401)
 
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(Exception, "Invalid API key"):
             instance.predict("tests/images/MM2A_46_R_T.png")

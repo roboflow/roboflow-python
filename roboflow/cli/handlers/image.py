@@ -357,7 +357,7 @@ def _handle_upload_single(args, api_key: str, path: str) -> None:  # noqa: ANN00
 
 def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: ANN001
     import roboflow
-    from roboflow.cli._output import output, output_api_error, output_error, suppress_sdk_output
+    from roboflow.cli._output import output, output_api_error, suppress_sdk_output, upload_progress
 
     # Always suppress SDK "loading..." noise during workspace init
     with suppress_sdk_output():
@@ -374,7 +374,7 @@ def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: AN
     wait = not getattr(args, "no_wait", False)
 
     try:
-        with suppress_sdk_output():
+        with upload_progress(args):
             result = workspace.upload_dataset(
                 dataset_path=path,
                 project_name=args.project,
@@ -389,15 +389,14 @@ def _handle_upload_directory(args, api_key: str, path: str) -> None:  # noqa: AN
                 wait=wait,
                 return_summary=True,
             )
+            if "uploaded" not in result and result.get("status") not in {"completed", "pending"}:
+                raise RuntimeError(f"Zip upload {result.get('status', 'unknown')}: {result}")
     except Exception as exc:
         output_api_error(args, exc, hint="Check the failed files and retry the upload.")
         return
 
     if "uploaded" not in result:
-        status = result.get("status", "unknown")
-        if status not in {"completed", "pending"}:
-            output_error(args, f"Zip upload {status}: {result}", hint="Check the upload task and retry.")
-            return
+        status = result["status"]
         data = {
             "status": status,
             "task_id": result.get("task_id") or result.get("taskId"),

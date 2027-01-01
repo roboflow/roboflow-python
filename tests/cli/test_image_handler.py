@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from functools import partial
 from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
@@ -168,12 +169,18 @@ class TestImageUploadDirectory(unittest.TestCase):
     def test_failed_upload_has_no_success_output(self, mock_rf_cls):
         from roboflow.cli.handlers.image import _handle_upload_directory
 
+        def fail_after_progress(result, **kwargs):
+            print("Uploading to existing project proj")
+            print("Processing...", file=sys.stderr)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
         upload = mock_rf_cls.return_value.workspace.return_value.upload_dataset
         args = _make_args(json=True, project="proj", concurrency=2)
         for failure in (RuntimeError("Annotation rejected"), {"status": "failed", "error": "Invalid zip"}):
             with self.subTest(failure=failure):
-                upload.side_effect = failure if isinstance(failure, Exception) else None
-                upload.return_value = failure
+                upload.side_effect = partial(fail_after_progress, failure)
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
                     with self.assertRaises(SystemExit) as raised:

@@ -38,6 +38,14 @@ def preview(
     confidence: Annotated[
         Optional[float], typer.Option("--confidence", help="Detection threshold from 0.0 to 1.0 (sam3 only)")
     ] = None,
+    reference_examples: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--reference-example",
+            help="Label by Example: ID of a labeled image of the project the model sees as an example; repeat for "
+            "up to 10. Only models with EXAMPLES in 'autolabel models' take them",
+        ),
+    ] = None,
 ) -> None:
     """Preview one image with a foundation model. Free: no job is created. Not available for video-segment."""
     args = ctx_to_args(ctx, project=project)
@@ -54,6 +62,7 @@ def preview(
             image=resolved_image,
             ontology=resolved_ontology,
             confidence_threshold=confidence,
+            reference_examples=reference_examples,
         ),
     )
 
@@ -71,12 +80,17 @@ def start(
             "-m",
             "--model",
             help="Foundation model ID from 'autolabel models', a Roboflow model ID with --model-type roboflow, "
+            "a saved Workflow's URL (from 'workflow list') with --model-type workflow, "
             "or 'video-segment' for a batch of videos in an action-recognition project",
         ),
     ],
     model_type: Annotated[
         str,
-        typer.Option("--model-type", help="'foundational' (hosted foundation model) or 'roboflow' (trained model)"),
+        typer.Option(
+            "--model-type",
+            help="'foundational' (hosted foundation model), 'roboflow' (trained model) or 'workflow' (saved "
+            "Workflow; needs --workflow-output and --class-mapping)",
+        ),
     ] = "foundational",
     classes: Annotated[
         Optional[list[str]],
@@ -94,11 +108,16 @@ def start(
         Optional[int], typer.Option("--num-images", help="Number of images to label (default: whole batch)")
     ] = None,
     confidence: Annotated[
-        Optional[float], typer.Option("--confidence", help="Confidence threshold applied to every class")
+        Optional[float],
+        typer.Option("--confidence", help="Confidence threshold applied to every class (Workflow jobs: default 0.5)"),
     ] = None,
     confidence_thresholds: Annotated[
         Optional[str],
-        typer.Option("--confidence-thresholds", help="JSON per-class thresholds, e.g. '{\"cat\": 0.5}'"),
+        typer.Option(
+            "--confidence-thresholds",
+            help="JSON per-class thresholds, e.g. '{\"cat\": 0.5}'. For a Workflow job, one for every project "
+            "class in --class-mapping",
+        ),
     ] = None,
     no_nms: Annotated[bool, typer.Option("--no-nms", help="Disable non-max suppression")] = False,
     reviewer: Annotated[
@@ -147,18 +166,68 @@ def start(
     max_height: Annotated[
         Optional[float], typer.Option("--max-height", help="Drop labels whose box is taller, in image pixels")
     ] = None,
+    class_mapping: Annotated[
+        Optional[str],
+        typer.Option(
+            "--class-mapping",
+            help="Workflow jobs: JSON object mapping each class the Workflow outputs to the project class it is "
+            'saved as, e.g. \'{"car": "vehicle"}\', or @mapping.json. Classes left out are dropped',
+        ),
+    ] = None,
+    workflow_output: Annotated[
+        Optional[str],
+        typer.Option("--workflow-output", help="Workflow jobs: the Workflow output that holds the predictions"),
+    ] = None,
+    workflow_inputs: Annotated[
+        Optional[str],
+        typer.Option(
+            "--workflow-inputs",
+            help="Workflow jobs: JSON values for the Workflow's other inputs, e.g. '{\"confidence\": 0.3}', "
+            "or @inputs.json",
+        ),
+    ] = None,
+    workflow_image_input: Annotated[
+        Optional[str],
+        typer.Option(
+            "--workflow-image-input", help="Workflow jobs: the Workflow input that takes the image (default: image)"
+        ),
+    ] = None,
+    reference_examples: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--reference-example",
+            help="Label by Example: ID of a labeled image of the project the model sees as an example; repeat for "
+            "up to 10. Only models with EXAMPLES in 'autolabel models' take them",
+        ),
+    ] = None,
 ) -> None:
-    """Start a hosted auto-label job over a batch of images, or of videos with -m video-segment."""
+    """Start a hosted auto-label job over a batch of images, or of videos with -m video-segment.
+
+    With --model-type workflow, a saved Workflow labels the images: -m is its URL, --workflow-output names the
+    output with the predictions and --class-mapping maps its classes to project classes.
+    """
     args = ctx_to_args(ctx, project=project)
     resolved_ontology = _parse_ontology(args, ontology, classes)
     resolved_thresholds = _parse_json_option(args, "--confidence-thresholds", confidence_thresholds)
     resolved_options = _parse_json_option(args, "--model-options", model_options)
+    resolved_mapping = _parse_json_option(args, "--class-mapping", class_mapping)
+    resolved_inputs = _parse_json_option(args, "--workflow-inputs", workflow_inputs)
     bounds = {"minWidth": min_width, "maxWidth": max_width, "minHeight": min_height, "maxHeight": max_height}
     size_filter = {key: value for key, value in bounds.items() if value is not None} or None
-    from roboflow.util.autolabel_utils import resolve_model
+    from roboflow.util.autolabel_utils import resolve_model, resolve_workflow
 
     def start_job(key: str, workspace: str, proj: str) -> Any:
         wire_model_type, wire_options = resolve_model(model, model_type, resolved_options)
+        thresholds, workflow = resolve_workflow(
+            model,
+            model_type,
+            workflow_output=workflow_output,
+            class_mapping=resolved_mapping,
+            workflow_inputs=resolved_inputs,
+            workflow_image_input=workflow_image_input,
+            confidence=confidence,
+            confidence_thresholds=resolved_thresholds,
+        )
         return _rfapi().start_autolabel_job(
             key,
             workspace,
@@ -168,7 +237,7 @@ def start(
             ontology=resolved_ontology,
             num_images_to_label=num_images,
             default_confidence=confidence,
-            confidence_thresholds=resolved_thresholds,
+            confidence_thresholds=thresholds,
             run_nms=False if no_nms else None,
             reviewer_email=reviewer,
             model_options=wire_options,
@@ -179,6 +248,8 @@ def start(
             ),
             keypoint_confidence_threshold=keypoint_confidence,
             size_filter=size_filter,
+            reference_examples=reference_examples,
+            **workflow,
         )
 
     _project_command(args, start_job)
@@ -319,13 +390,14 @@ def _models(args: Any) -> None:
                 "default": "yes" if model.get("isDefault") else "",
                 "credits": model.get("creditsPerImage", ""),
                 "ontology": model.get("ontologyFormat", ""),
+                "examples": "yes" if model.get("takesReferenceExamples") else "",
             }
             for model in data.get("models", [])
         ]
         return format_table(
             rows,
-            columns=["id", "name", "project_types", "available", "default", "credits", "ontology"],
-            headers=["ID", "NAME", "PROJECT TYPES", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY"],
+            columns=["id", "name", "project_types", "available", "default", "credits", "ontology", "examples"],
+            headers=["ID", "NAME", "PROJECT TYPES", "AVAILABLE", "DEFAULT", "CREDITS/IMAGE", "ONTOLOGY", "EXAMPLES"],
         )
 
     _workspace_command(args, lambda key, workspace: _rfapi().list_autolabel_models(key, workspace), text=table)

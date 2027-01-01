@@ -222,6 +222,10 @@ class TestModelUpload(unittest.TestCase):
     def test_failed_upload_has_no_success_output(self, mock_rf_cls):
         from roboflow.cli.handlers.model import _upload_model
 
+        def fail_after_progress(*args, **kwargs):
+            print("Preparing model upload")
+            raise RuntimeError("Upload rejected: https://example.com?api_key=test-secret")
+
         workspace = mock_rf_cls.return_value.workspace.return_value
         for version_number in (1, None):
             with self.subTest(version_number=version_number):
@@ -230,7 +234,7 @@ class TestModelUpload(unittest.TestCase):
                     if version_number
                     else workspace.deploy_model
                 )
-                deploy.side_effect = RuntimeError("Upload rejected")
+                deploy.side_effect = fail_after_progress
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
                     with self.assertRaises(SystemExit) as raised:
@@ -238,6 +242,7 @@ class TestModelUpload(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 1)
                 self.assertEqual(stdout.getvalue(), "")
                 self.assertIn("Upload rejected", json.loads(stderr.getvalue())["error"]["message"])
+                self.assertNotIn("test-secret", stderr.getvalue())
 
     @patch("roboflow.Roboflow")
     def test_upload_single_version(self, mock_rf_cls: MagicMock) -> None:

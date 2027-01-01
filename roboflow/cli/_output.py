@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import sys
+import tempfile
 from typing import Any, Iterator, Optional
 
 
@@ -88,12 +89,9 @@ def _translate_api_hints(message: str) -> str:
 
 def _sanitize_credentials(text: str) -> str:
     """Strip API keys from URLs and other sensitive patterns in error messages."""
-    import re
+    from roboflow.util.redact import redact_api_key
 
-    # Match api_key=... up to the next whitespace, query separator, quote, or backslash.
-    # Older patterns missed keys containing '-' or other URL-safe characters and would
-    # echo them to the terminal when an exception bubbled up from `requests`.
-    return re.sub(r"api_key=[^\s&\"'\\<>]+", "api_key=***", text)
+    return redact_api_key(text)
 
 
 def _parse_error_message(raw: str) -> tuple[Optional[dict[str, Any]], str]:
@@ -283,3 +281,38 @@ def suppress_sdk_output(args: Any = None) -> Iterator[None]:
     """
     with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
         yield
+
+
+@contextlib.contextmanager
+def sdk_output_to_stderr(args: Any) -> Iterator[None]:
+    """Move SDK stdout output to stderr in ``--json`` mode.
+
+    Some SDK calls print progress or status that is worth seeing,
+    for example the status URL of a search export, so it is not
+    suppressed. With ``--json`` it goes to stderr, so that stdout carries
+    only the JSON document written by ``output()``.
+    """
+    if getattr(args, "json", False):
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    else:
+        yield
+
+
+@contextlib.contextmanager
+def upload_progress(args: Any) -> Iterator[None]:
+    """In JSON mode, replay progress on stderr only after the upload succeeds.
+
+    An upload can fail after printing many per-image results. Keep those off
+    the JSON error stream without holding the whole log in memory.
+    """
+    if not getattr(args, "json", False):
+        yield
+        return
+
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as progress:
+        with contextlib.redirect_stdout(progress), contextlib.redirect_stderr(progress):
+            yield
+        progress.seek(0)
+        for line in progress:
+            sys.stderr.write(_sanitize_credentials(line))

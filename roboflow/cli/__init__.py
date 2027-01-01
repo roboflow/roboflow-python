@@ -191,6 +191,7 @@ from roboflow.cli.handlers.auth import auth_app  # noqa: E402
 from roboflow.cli.handlers.autolabel import autolabel_app  # noqa: E402
 from roboflow.cli.handlers.batch import batch_app  # noqa: E402
 from roboflow.cli.handlers.completion import completion_app  # noqa: E402
+from roboflow.cli.handlers.custom_block import custom_block_app  # noqa: E402
 from roboflow.cli.handlers.deployment import deployment_app  # noqa: E402
 from roboflow.cli.handlers.device import device_app  # noqa: E402
 from roboflow.cli.handlers.eval import eval_app  # noqa: E402
@@ -239,6 +240,7 @@ app.add_typer(universe_app, name="universe")
 app.add_typer(version_app, name="version")
 app.add_typer(video_app, name="video")
 app.add_typer(vision_events_app, name="vision-events")
+app.add_typer(custom_block_app, name="custom-block")
 app.add_typer(workflow_app, name="workflow")
 app.add_typer(workflow_eval_app, name="workflow-eval")
 app.add_typer(workspace_app, name="workspace")
@@ -430,8 +432,20 @@ def main() -> None:
         except Exception as exc:
             import json as _json
 
-            payload = {"error": {"message": str(exc)}}
+            from roboflow.util.redact import redact_api_key
+
+            payload = {"error": {"message": redact_api_key(str(exc))}}
             print(_json.dumps(payload), file=sys.stderr)
             sys.exit(1)
     else:
-        app()
+        try:
+            app()
+        except Exception as exc:
+            # Print the traceback as Python would, but without the API key that
+            # request URLs in `requests` exception messages may contain.
+            import traceback
+
+            from roboflow.util.redact import redact_api_key
+
+            sys.stderr.write(redact_api_key("".join(traceback.format_exception(exc))))
+            sys.exit(1)

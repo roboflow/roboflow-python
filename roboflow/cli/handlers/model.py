@@ -311,7 +311,7 @@ def _get_model(args):  # noqa: ANN001
 
 def _upload_model(args):  # noqa: ANN001
     import roboflow
-    from roboflow.cli._output import output, output_api_error, output_error, suppress_sdk_output
+    from roboflow.cli._output import output, output_api_error, output_error, suppress_sdk_output, upload_progress
     from roboflow.config import load_roboflow_api_key
 
     if not args.project:
@@ -327,6 +327,7 @@ def _upload_model(args):  # noqa: ANN001
         with suppress_sdk_output():
             rf = roboflow.Roboflow(api_key=api_key)
             workspace = rf.workspace(args.workspace)
+        with upload_progress(args):
             if args.version_number is not None:
                 project_id = args.project[0] if isinstance(args.project, list) else args.project
                 project = workspace.project(project_id)

@@ -562,3 +562,32 @@ class TestGetProject(unittest.TestCase):
             get_project("key", "ws", "missing")
 
         self.assertEqual(ctx.exception.status_code, 404)
+
+
+class TestSaveAnnotationUrlEncoding(unittest.TestCase):
+    @responses.activate
+    def test_save_annotation_encodes_hash_in_job_name_and_name(self):
+        import re
+
+        from roboflow.adapters import rfapi
+
+        url_pattern = re.compile(rf"^{re.escape(API_URL)}/dataset/ws/proj/annotate/img1\?")
+        responses.add(responses.POST, url_pattern, json={"success": True}, status=200)
+
+        rfapi.save_annotation(
+            api_key="test-key",
+            project_url="ws/proj",
+            annotation_name="frame#1.txt",
+            annotation_string="0 0.5 0.5 0.2 0.2",
+            image_id="img1",
+            job_name="Review #2",
+            is_prediction=True,
+            add_to_dataset=False,
+        )
+
+        self.assertEqual(len(responses.calls), 1)
+        params = responses.calls[0].request.params
+        self.assertEqual(params["name"], "frame#1.txt")
+        self.assertEqual(params["jobName"], "Review #2")
+        self.assertEqual(params["prediction"], "true")
+        self.assertEqual(params["addToDataset"], "false")

@@ -7,8 +7,10 @@ import binascii
 import os
 from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
-MODEL_TYPES = ("foundational", "roboflow")
+MODEL_TYPES = ("foundational", "roboflow", "workflow")
 EXISTING_ANNOTATIONS_MODES = ("replace", "preserve", "merge")
+# The threshold the web app starts every mapped class at for a Workflow job.
+WORKFLOW_DEFAULT_CONFIDENCE = 0.5
 
 
 def image_payload(image: str) -> Dict[str, str]:
@@ -98,10 +100,72 @@ def resolve_model(
 
     Foundation models are sent as-is (the backend resolves catalog ids such as
     ``gpt-6-astra-boxes``). Roboflow-trained models are sent as
-    ``custom_roboflow`` with the model id in ``modelOptions.modelId``.
+    ``custom_roboflow`` with the model id in ``modelOptions.modelId``. A saved
+    Workflow is sent as ``workflow``; ``resolve_workflow`` adds its fields.
     """
     if model_type == "roboflow":
         return "custom_roboflow", {**(model_options or {}), "modelId": model}
+    if model_type == "workflow":
+        return "workflow", model_options
     if model_type == "foundational":
         return model, model_options
-    raise ValueError("model_type must be 'foundational' or 'roboflow'")
+    raise ValueError("model_type must be 'foundational', 'roboflow' or 'workflow'")
+
+
+def resolve_workflow(
+    model: str,
+    model_type: str,
+    *,
+    workflow_output: Optional[str] = None,
+    class_mapping: Optional[Dict[str, str]] = None,
+    workflow_inputs: Optional[Dict[str, Any]] = None,
+    workflow_image_input: Optional[str] = None,
+    confidence: Optional[float] = None,
+    confidence_thresholds: Optional[Dict[str, float]] = None,
+) -> Tuple[Optional[Dict[str, float]], Dict[str, Any]]:
+    """Resolve the saved-Workflow options of a job into ``start_autolabel_job`` arguments.
+
+    For ``model_type="workflow"``, ``model`` is the Workflow's URL slug. The job
+    needs the Workflow output that holds the predictions and a ``class_mapping``
+    from the classes the Workflow outputs to project classes; classes left out
+    are dropped. The API wants a threshold for every project class the mapping
+    writes and does not fan ``defaultConfidence`` out for a Workflow job, so
+    ``confidence`` (0.5 when omitted, as in the web app) is fanned out here
+    unless ``confidence_thresholds`` is given.
+
+    Returns:
+        ``(confidence_thresholds, workflow_fields)``: the thresholds to send, and
+        the Workflow keyword arguments of ``start_autolabel_job`` (empty for
+        other model types).
+
+    Raises:
+        ValueError: a Workflow job lacks ``workflow_output`` or ``class_mapping``,
+            or another model type got one of the Workflow options.
+    """
+    options = {
+        "workflow_output": workflow_output,
+        "class_mapping": class_mapping,
+        "workflow_inputs": workflow_inputs,
+        "workflow_image_input": workflow_image_input,
+    }
+    if model_type != "workflow":
+        given = [name for name, value in options.items() if value is not None]
+        if given:
+            raise ValueError(f"{', '.join(given)} only apply to model_type='workflow'")
+        return confidence_thresholds, {}
+    if not workflow_output:
+        raise ValueError("model_type='workflow' needs workflow_output: the Workflow output that holds the predictions")
+    if not isinstance(class_mapping, dict) or not class_mapping:
+        raise ValueError(
+            "model_type='workflow' needs class_mapping: {workflow class: project class} for every class to keep"
+        )
+    if confidence_thresholds is None:
+        threshold = WORKFLOW_DEFAULT_CONFIDENCE if confidence is None else confidence
+        confidence_thresholds = {target: threshold for target in class_mapping.values()}
+    return confidence_thresholds, {
+        "workflow_id": model,
+        "selected_output_name": workflow_output,
+        "image_input_name": workflow_image_input,
+        "input_values": workflow_inputs,
+        "class_mapping": dict(class_mapping),
+    }

@@ -1,6 +1,9 @@
 import base64
 import io
 import json
+import os
+import re
+import urllib.parse
 import urllib.request
 import warnings
 
@@ -15,28 +18,45 @@ from roboflow.config import (
     SEMANTIC_SEGMENTATION_MODEL,
 )
 from roboflow.util import http
-from roboflow.util.image_utils import mask_image, validate_image_path
+from roboflow.util.image_utils import (
+    load_local_prediction_bgr,
+    mask_image,
+    open_local_prediction_image,
+    validate_image_path,
+)
 
 
-def plot_image(image_path):
-    """
-    Helper method to plot image
-
-    :param image_path: path of image to be plotted (can be hosted or local)
-    :return:
-    """
+def plot_image(image_path, *, numpy_image_is_bgr=False):
+    """Plot a local image, a hosted image, or a NumPy frame."""
     import matplotlib.pyplot as plt
+    import numpy as np
+
+    if isinstance(image_path, np.ndarray):
+        frame = image_path
+        if numpy_image_is_bgr:
+            # The legacy OpenCV encoder sends an 8-bit JPEG and drops alpha.
+            if frame.dtype == np.bool_:
+                frame = frame.astype(np.uint8) * 255
+            elif frame.dtype != np.uint8:
+                frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+            if frame.ndim == 3:
+                frame = frame[..., 0] if frame.shape[2] == 1 else frame[..., 2::-1]
+        img = Image.fromarray(frame)
+        if frame.ndim == 2:
+            img = img.convert("RGB")
+        figure, axes = plt.subplots()
+        axes.imshow(img)  # type: ignore[attr-defined]
+        return figure, axes
 
     validate_image_path(image_path)
-    try:
-        img = Image.open(image_path)
-    except OSError:
-        # Try opening Hosted image
+    if urllib.parse.urlparse(os.fspath(image_path)).scheme in ("http", "https"):
         response = http.get(image_path)
-        img = Image.open(io.BytesIO(response.content))
-
-    figure, axes = plt.subplots()
-    axes.imshow(img)  # type: ignore[attr-defined]
+        source = Image.open(io.BytesIO(response.content))
+    else:
+        source = open_local_prediction_image(image_path)
+    with source as img:
+        figure, axes = plt.subplots()
+        axes.imshow(img)  # type: ignore[attr-defined]
     return figure, axes
 
 
@@ -94,16 +114,38 @@ def plot_annotation(axes, prediction=None, stroke=1, transparency=60, colors=Non
         mask_bytes = io.BytesIO(base64.b64decode(encoded_mask))
         mask = mpimg.imread(mask_bytes, format="JPG")
         alpha = transparency / 100
-        axes.imshow(mask, alpha=alpha)
+        # The model grid can differ from the displayed image in both dimensions.
+        extent = axes.images[0].get_extent() if axes.images else None
+        axes.imshow(mask, alpha=alpha, extent=extent, interpolation="nearest")
+
+
+def _write_image(output_path, image):
+    """Write an annotated image using OpenCV.
+
+    Args:
+        output_path: Destination filename.
+        image: Annotated image array.
+
+    Raises:
+        OSError: If OpenCV returns False instead of writing the image.
+    """
+    import cv2
+
+    if not cv2.imwrite(output_path, image):
+        raise OSError(f"Failed to write prediction image to {output_path}")
 
 
 class Prediction:
+    _numpy_image_is_bgr = False
+
     def __init__(
         self,
         json_prediction,
         image_path,
         prediction_type=OBJECT_DETECTION_MODEL,
         colors=None,
+        *,
+        numpy_image_is_bgr=False,
     ):
         """
         Generalized Prediction for both Object Detection and Classification Models
@@ -115,11 +157,19 @@ class Prediction:
         json_prediction["image_path"] = image_path
         json_prediction["prediction_type"] = prediction_type
         self.image_path = image_path
+        self._numpy_image_is_bgr = numpy_image_is_bgr
         self.json_prediction = json_prediction
 
         self.colors = {} if colors is None else colors
 
     def json(self):
+        """Return the prediction as a dictionary. NumPy frames have no file path."""
+        source = self.json_prediction.get("image_path")
+        if source is not None and not isinstance(source, str):
+            import numpy as np
+
+            if isinstance(source, np.ndarray):
+                return {**self.json_prediction, "image_path": None}
         return self.json_prediction
 
     def __load_image(self):
@@ -135,17 +185,32 @@ class Prediction:
 
             return image
 
-        return cv2.imread(self.image_path)
+        return load_local_prediction_bgr(self.image_path)
 
     def plot(self, stroke=1):
         import matplotlib.pyplot as plt
 
-        # Exception to check if image path exists
-        validate_image_path(self["image_path"])
-        _, axes = plot_image(self["image_path"])
+        _, axes = plot_image(self["image_path"], numpy_image_is_bgr=self._numpy_image_is_bgr)
 
         plot_annotation(axes, self, stroke, colors=self.colors)
         plt.show()
+
+    def _save_color(self, label, default=(255, 0, 0)):
+        """Resolve a project color for OpenCV without changing the plotting palette.
+
+        Args:
+            label: Predicted class name.
+            default: Drawing color for missing or unsupported project colors.
+
+        Returns:
+            The hex color converted to BGR, or an existing numeric OpenCV color.
+        """
+        color = self.colors.get(label)
+        if isinstance(color, str):
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                return default
+            return tuple(reversed(bytes.fromhex(color[1:])))
+        return default if color is None else color
 
     def save(self, output_path="predictions.jpg", stroke=2, transparency=60):
         """
@@ -154,12 +219,12 @@ class Prediction:
         :param output_path: filename to save the image as
         :param stroke: line width to use when drawing rectangles and polygons
         :param transparency: alpha transparency of masks for semantic overlays
+        :raises OSError: if OpenCV reports that the image could not be written
         """
         import cv2
         import numpy as np
 
         image = self.__load_image()
-        stroke_color = (255, 0, 0)
 
         if self["prediction_type"] in (OBJECT_DETECTION_MODEL, KEYPOINT_DETECTION_MODEL):
             # Get different dimensions/coordinates
@@ -169,8 +234,7 @@ class Prediction:
             height = self["height"]
             class_name = self["class"]
 
-            if class_name in self.colors.keys():
-                stroke_color = self.colors[class_name]
+            stroke_color = self._save_color(class_name)
             # Draw bounding boxes for object detection prediction
             cv2.rectangle(
                 image,
@@ -204,8 +268,7 @@ class Prediction:
             )
 
         elif self["prediction_type"] == CLASSIFICATION_MODEL:
-            if self["top"] in self.colors.keys():
-                stroke_color = self.colors[self["top"]]
+            stroke_color = self._save_color(self["top"])
             # Get image dimensions
             height, width = image.shape[:2]
             # Get bottom amount for image
@@ -236,21 +299,18 @@ class Prediction:
         elif self["prediction_type"] == INSTANCE_SEGMENTATION_MODEL:
             points = [[int(p["x"]), int(p["y"])] for p in self["points"]]
             np_points = np.array(points, dtype=np.int32)
-            if self["class"] in self.colors.keys():
-                stroke_color = self.colors[self["class"]]
+            stroke_color = self._save_color(self["class"])
             cv2.polylines(image, [np_points], isClosed=True, color=stroke_color, thickness=stroke)
         elif self["prediction_type"] == SEMANTIC_SEGMENTATION_MODEL:
             image = mask_image(image, self["segmentation_mask"], transparency)
 
-        cv2.imwrite(output_path, image)
+        _write_image(output_path, image)
 
     def __str__(self) -> str:
         """
         :return: JSON formatted string of prediction
         """
-        # Pretty print the JSON prediction as a String
-        prediction_string = json.dumps(self.json_prediction, indent=2)
-        return prediction_string
+        return json.dumps(self.json(), indent=2)
 
     def __getitem__(self, key):
         """
@@ -266,14 +326,16 @@ class Prediction:
 
 
 class PredictionGroup:
-    def __init__(self, image_dims, image_path, *args):
+    def __init__(self, image_dims, image_path, *args, numpy_image_is_bgr=False):
         """
         :param args: The prediction(s) to be added to the prediction group
+        :param numpy_image_is_bgr: Use OpenCV channel order for array inputs. Defaults to RGB.
         """
         # List of predictions (core of the PredictionGroup)
         self.predictions = []
         # Base image path (path of image of first prediction in prediction group)
         self.base_image_path = image_path
+        self._numpy_image_is_bgr = numpy_image_is_bgr
         # Base prediction type
         # (prediction type of image of first prediction in prediction group)
         self.base_prediction_type = ""
@@ -307,9 +369,9 @@ class PredictionGroup:
         # not the group image path then warn user
         if self.__len__() > 0:
             self.__exception_check(image_path_check=prediction["image_path"])
-        # If the prediction group is empty, make the base image path of the prediction
-        elif self.__len__() == 0:
+        else:
             self.base_image_path = prediction["image_path"]
+            self.base_prediction_type = prediction["prediction_type"]
         # Append prediction to group
         self.predictions.append(prediction)
 
@@ -317,8 +379,8 @@ class PredictionGroup:
         import matplotlib.pyplot as plt
 
         if len(self) > 0:
-            validate_image_path(self.base_image_path)
-            _, axes = plot_image(self.base_image_path)
+            use_bgr = getattr(self, "_numpy_image_is_bgr", False) or self[0]._numpy_image_is_bgr
+            _, axes = plot_image(self.base_image_path, numpy_image_is_bgr=use_bgr)
             for single_prediction in self:
                 plot_annotation(axes, single_prediction, stroke, colors=single_prediction.colors)
         # Show the plot to the user
@@ -327,6 +389,22 @@ class PredictionGroup:
     def __load_image(self):
         import cv2
         import numpy as np
+
+        if isinstance(self.base_image_path, np.ndarray):
+            frame = self.base_image_path
+            if self._numpy_image_is_bgr:
+                # Legacy object detection encodes OpenCV frames as 8-bit JPEG.
+                if frame.dtype == np.bool_:
+                    frame = frame.astype(np.uint8) * 255
+                elif frame.dtype != np.uint8:
+                    frame = np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+                if frame.ndim == 2 or frame.shape[2] == 1:
+                    return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                return frame[..., :3].copy()
+
+            # The shared inference client interprets its arrays with Pillow.
+            rgb = np.asarray(Image.fromarray(frame).convert("RGB"))
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
         # Check if it is a hosted image and open image as needed
         if "http://" in self.base_image_path or "https://" in self.base_image_path:
@@ -338,15 +416,18 @@ class PredictionGroup:
             # Return array with image info
             return image
         # Return array with image info of local image
-        return cv2.imread(self.base_image_path)
+        return load_local_prediction_bgr(self.base_image_path)
 
     def save(self, output_path="predictions.jpg", stroke=2):
+        """Save annotations over the source image, leaving input NumPy frames intact.
+
+        :raises OSError: if OpenCV reports that the image could not be written
+        """
         import cv2
         import numpy as np
 
         # Load image based on image path as an array
         image = self.__load_image()
-        stroke_color = (255, 0, 0)
 
         # Iterate through predictions and add prediction to image
         for prediction in self.predictions:
@@ -358,6 +439,7 @@ class PredictionGroup:
                 width = prediction["width"]
                 height = prediction["height"]
                 class_name = prediction["class"]
+                stroke_color = prediction._save_color(class_name)
                 # Draw bounding boxes for object detection prediction
                 cv2.rectangle(
                     image,
@@ -416,7 +498,7 @@ class PredictionGroup:
                     (int(text_x), int(border_size / 2)),
                     cv2.FONT_HERSHEY_COMPLEX,
                     1,
-                    (0, 0, 0),
+                    prediction._save_color(prediction["top"], default=(0, 0, 0)),
                     1,
                 )
             elif self.base_prediction_type == INSTANCE_SEGMENTATION_MODEL:
@@ -426,14 +508,13 @@ class PredictionGroup:
                     image,
                     [np_points],
                     isClosed=True,
-                    color=stroke_color,
+                    color=prediction._save_color(prediction["class"]),
                     thickness=stroke,
                 )
             elif self.base_prediction_type == SEMANTIC_SEGMENTATION_MODEL:
                 image = mask_image(image, prediction["segmentation_mask"])
 
-        # Write image path
-        cv2.imwrite(output_path, image)
+        _write_image(output_path, image)
 
     def __str__(self):
         """
@@ -499,7 +580,9 @@ class PredictionGroup:
         return prediction_group_json
 
     @staticmethod
-    def create_prediction_group(json_response, image_path, prediction_type, image_dims, colors=None):
+    def create_prediction_group(
+        json_response, image_path, prediction_type, image_dims, colors=None, *, numpy_image_is_bgr=False
+    ):
         """
         Method to create a prediction group based on the JSON Response
 
@@ -508,27 +591,22 @@ class PredictionGroup:
         :param model:
         :param image_path:
         :param image_dims:
+        :param numpy_image_is_bgr: Whether the model encoded an array in OpenCV channel order.
         :return:
         """  # noqa: E501 // docs
 
         colors = {} if colors is None else colors
-        prediction_list = []
-
         if prediction_type in [OBJECT_DETECTION_MODEL, INSTANCE_SEGMENTATION_MODEL, KEYPOINT_DETECTION_MODEL]:
-            for prediction in json_response["predictions"]:
-                prediction = Prediction(
-                    prediction,
-                    image_path,
-                    prediction_type=prediction_type,
-                    colors=colors,
-                )
-                prediction_list.append(prediction)
-        elif prediction_type == CLASSIFICATION_MODEL:
-            prediction = Prediction(json_response, image_path, prediction_type, colors=colors)
-            prediction_list.append(prediction)
-        elif prediction_type == SEMANTIC_SEGMENTATION_MODEL:
-            prediction = Prediction(json_response, image_path, prediction_type, colors=colors)
-            prediction_list.append(prediction)
+            rows = json_response["predictions"]
+        elif prediction_type in [CLASSIFICATION_MODEL, SEMANTIC_SEGMENTATION_MODEL]:
+            rows = [json_response]
+        else:
+            rows = []
+
+        prediction_list = [
+            Prediction(row, image_path, prediction_type, colors=colors, numpy_image_is_bgr=numpy_image_is_bgr)
+            for row in rows
+        ]
 
         # Seperate list and return as a prediction group
-        return PredictionGroup(image_dims, image_path, *prediction_list)
+        return PredictionGroup(image_dims, image_path, *prediction_list, numpy_image_is_bgr=numpy_image_is_bgr)

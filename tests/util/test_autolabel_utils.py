@@ -6,7 +6,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from roboflow.util.autolabel_utils import existing_annotations_flags, image_payload, ontology_payload, resolve_model
+from roboflow.util.autolabel_utils import (
+    existing_annotations_flags,
+    image_payload,
+    ontology_payload,
+    resolve_model,
+    resolve_workflow,
+)
 
 
 class TestImagePayload(unittest.TestCase):
@@ -110,9 +116,79 @@ class TestResolveModel(unittest.TestCase):
         )
         self.assertEqual(resolve_model("proj/3", "roboflow"), ("custom_roboflow", {"modelId": "proj/3"}))
 
+    def test_workflow_is_sent_as_the_workflow_model_type(self):
+        # The Workflow's slug rides in workflowId (resolve_workflow), not in modelType.
+        self.assertEqual(resolve_model("vehicle-detector", "workflow"), ("workflow", None))
+
     def test_unknown_model_type_raises(self):
         with self.assertRaises(ValueError):
             resolve_model("x", "hosted")
+
+
+class TestResolveWorkflow(unittest.TestCase):
+    def test_other_model_types_get_no_workflow_fields(self):
+        self.assertEqual(resolve_workflow("sam3-rle", "foundational"), (None, {}))
+        self.assertEqual(
+            resolve_workflow("proj/3", "roboflow", confidence=0.4, confidence_thresholds={"cat": 0.6}),
+            ({"cat": 0.6}, {}),
+        )
+
+    def test_workflow_options_are_refused_on_other_model_types(self):
+        # A catalog id's job would otherwise take a classMapping the caller never meant for it.
+        with self.assertRaisesRegex(ValueError, "workflow_output, class_mapping only apply to model_type='workflow'"):
+            resolve_workflow("gpt-6-2-sol-boxes", "foundational", class_mapping={"car": "car"}, workflow_output="out")
+
+    def test_workflow_fields_and_fanned_out_confidence(self):
+        thresholds, fields = resolve_workflow(
+            "vehicle-detector",
+            "workflow",
+            workflow_output="predictions",
+            class_mapping={"car": "vehicle", "truck": "vehicle", "person": "pedestrian"},
+            workflow_inputs={"confidence": 0.3},
+            workflow_image_input="frame",
+            confidence=0.4,
+        )
+        self.assertEqual(thresholds, {"vehicle": 0.4, "pedestrian": 0.4})
+        self.assertEqual(
+            fields,
+            {
+                "workflow_id": "vehicle-detector",
+                "selected_output_name": "predictions",
+                "image_input_name": "frame",
+                "input_values": {"confidence": 0.3},
+                "class_mapping": {"car": "vehicle", "truck": "vehicle", "person": "pedestrian"},
+            },
+        )
+
+    def test_mapped_classes_start_at_the_web_app_default(self):
+        # The API refuses a Workflow job without a threshold for every mapped class, and fans out nothing itself.
+        thresholds, _ = resolve_workflow(
+            "vehicle-detector", "workflow", workflow_output="predictions", class_mapping={"car": "vehicle"}
+        )
+        self.assertEqual(thresholds, {"vehicle": 0.5})
+
+    def test_explicit_thresholds_are_sent_as_given(self):
+        thresholds, _ = resolve_workflow(
+            "vehicle-detector",
+            "workflow",
+            workflow_output="predictions",
+            class_mapping={"car": "vehicle"},
+            confidence=0.4,
+            confidence_thresholds={"vehicle": 0.7},
+        )
+        self.assertEqual(thresholds, {"vehicle": 0.7})
+
+    def test_workflow_needs_an_output(self):
+        with self.assertRaisesRegex(ValueError, "needs workflow_output"):
+            resolve_workflow("vehicle-detector", "workflow", class_mapping={"car": "vehicle"})
+
+    def test_workflow_needs_a_class_mapping(self):
+        for mapping in (None, {}, ["car"]):
+            with self.subTest(class_mapping=mapping):
+                with self.assertRaisesRegex(ValueError, "needs class_mapping"):
+                    resolve_workflow(
+                        "vehicle-detector", "workflow", workflow_output="predictions", class_mapping=mapping
+                    )
 
 
 class TestExistingAnnotationsFlags(unittest.TestCase):

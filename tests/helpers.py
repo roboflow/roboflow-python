@@ -9,6 +9,7 @@ def get_version(
     version_number="1",
     type=TYPE_OBJECT_DETECTION,
     workspace_name="Test Workspace Name",
+    colors=None,
     **kwargs,
 ):
     version_data = {
@@ -48,4 +49,5 @@ def get_version(
         workspace=workspace_name,
         project=project_name,
         public=public,
+        colors=colors,
     )

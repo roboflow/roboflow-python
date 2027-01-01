@@ -64,13 +64,14 @@ class TrainedModel:
     task); weights download keys off the id's addressable segment.
     """
 
-    def __init__(self, api_key, workspace, project, model_id, model_type=None, metrics=None):
+    def __init__(self, api_key, workspace, project, model_id, model_type=None, metrics=None, *, colors=None):
         self.__api_key = api_key
         self.workspace = workspace
         self.project = project
         self.model_id = model_id
         self.model_type = model_type
         self.metrics = metrics
+        self.colors = {} if colors is None else colors
         # The second segment addresses the model on /ptFile: a model slug for
         # MMPV, a version number for SMPV.
         self._weights_id = model_id.split("/", 1)[1] if "/" in str(model_id) else model_id
@@ -79,16 +80,20 @@ class TrainedModel:
     def predict(self, image_path, hosted=False, confidence=40, overlap=30, format="json", **kwargs):
         """Run hosted inference on an image by this model's id.
 
+        Local images and NumPy arrays are uploaded as JPEG. For RGBA,
+        grayscale-alpha, and palette images, alpha is discarded before encoding.
+
         The id is passed straight to serverless, which resolves the model and
-        its task. Returns a ``PredictionGroup``. Set ``hosted=True`` when
-        ``image_path`` is a public URL.
+        its task. JSON responses return a ``PredictionGroup``. With
+        ``format="image"``, a JPEG response is returned as ``bytes`` without
+        re-encoding. Set ``hosted=True`` when ``image_path`` is a public URL.
         """
         task = task_of_model_type(self.model_type or "")
         prediction_type = _prediction_type_for_task(task)
         base_url = _serverless_base_url_for_task(task).rstrip("/")
         model = InferenceModel(self.__api_key, "BASE_MODEL")
         model.api_url = f"{base_url}/{str(self.model_id).strip('/')}"
-        model.colors = {}
+        model.colors = self.colors
 
         params = {"confidence": confidence, "overlap": overlap, "format": format}
         params.update(kwargs)
@@ -195,11 +200,12 @@ class Training:
     ``trainings.get``.
     """
 
-    def __init__(self, api_key, workspace, project, version, raw):
+    def __init__(self, api_key, workspace, project, version, raw, *, colors=None):
         self.__api_key = api_key
         self.workspace = workspace
         self.project = project
         self.version = version
+        self.colors = colors
         self._raw = raw or {}
         self.training_id = self._raw.get("trainingId") or self._raw.get("id")
         self.status = self._raw.get("status")
@@ -231,6 +237,7 @@ class Training:
                     model_id,
                     model_type=entry.get("modelType") or bundle_model_type,
                     metrics=entry.get("metrics"),
+                    colors=self.colors,
                 )
             )
         self._models_cache = models

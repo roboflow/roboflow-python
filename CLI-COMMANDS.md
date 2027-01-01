@@ -331,12 +331,17 @@ roboflow autolabel start -p my-keypoints --batch-id <batch-id> -m my-keypoints/2
   --keypoint-confidence 0.7
 roboflow autolabel start -p my-actions --batch-id <video-batch-id> -m video-segment \
   --ontology '{"a person jumps": "jump"}' --model-options '{"sampleFps": 2}'
+roboflow autolabel start -p my-project --batch-id <batch-id> -m vehicle-detector --model-type workflow \
+  --workflow-output predictions --class-mapping '{"car": "vehicle", "truck": "vehicle"}' --confidence 0.4
+roboflow autolabel start -p my-project --batch-id <batch-id> -m gemini-4-argon-boxes \
+  --ontology '{"a green umbrella": "umbrella"}' --reference-example <image-id> --reference-example <image-id>
 roboflow autolabel job <job-id>
 roboflow autolabel job <job-id> -p other-workspace/my-project
 ```
 
 `models` lists the catalog for the workspace (id, the project types each
-model labels, availability, credits per image, default). `preview` runs one
+model labels, availability, credits per image, default, and whether it takes
+reference examples). `preview` runs one
 image through a model for free so you can compare candidates before spending
 credits. `start` creates the job and prints
 `jobId` and `annotationJobId`; poll it with `job`. Pass the ontology either as
@@ -358,7 +363,11 @@ model whose project types in `models` include `keypoint-detection` (ex:
 `gemini-4-argon-keypoints`), which places the keypoints of each class skeleton;
 classes without a skeleton get no labels. With a trained keypoint model,
 `--keypoint-confidence` sets the lowest confidence a keypoint needs to be saved
-as visible (server default 0.6). Action-recognition projects
+as visible (server default 0.6). `--reference-example`, repeated for up to 10
+images, shows the model labeled images of the project as examples (Label by
+Example): each must be in the project's dataset, not only in a batch or in
+review, with a box of the job's classes, and only the models marked in the
+`EXAMPLES` column of `models` take them. Action-recognition projects
 label a batch of up to 50 videos with `-m video-segment` (it is not in
 `models`): the ontology maps one action description to each class, and the
 class must already exist in the project. `--model-options '{"sampleFps": n}'`
@@ -368,7 +377,14 @@ unchanged (`preserved: true` in `job`).
 Video jobs do not take the image options (`--num-images`, `--confidence`,
 `--no-nms`, `--existing-annotations preserve|merge`, ...); the server refuses
 them. `job` shows video progress in `framesSampled` / `framesPlanned` and per
-video in `videos`. `job` looks the id up in
+video in `videos`. `--model-type workflow` labels the batch with the published
+version of a saved Workflow: `-m` is its URL (from `roboflow workflow list`), `--workflow-output`
+names the output that holds the predictions, and `--class-mapping` maps each
+class the Workflow outputs to the project class it is saved as (classes left
+out are dropped). Every mapped project class starts at `--confidence` (0.5 when
+omitted), or set them one by one with `--confidence-thresholds`. Pass the
+Workflow's other inputs with `--workflow-inputs` JSON, and its image input with
+`--workflow-image-input` when it is not named `image`. `job` looks the id up in
 your default workspace, so when the job was started with a `workspace/project`
 shorthand pass the same `-p` to `job`.
 
@@ -379,6 +395,10 @@ models = workspace.autolabel_models()["models"]
 preview = project.autolabel_preview("sam3-rle", "sample.jpg", ontology={"cat": "cat"})
 job = project.autolabel("batch-id", model="gpt-6-2-sol-boxes", ontology={"a cat": "cat"},
                         size_filter={"minWidth": 20, "minHeight": 20})
+job = project.autolabel("batch-id", model="vehicle-detector", model_type="workflow",
+                        workflow_output="predictions", class_mapping={"car": "vehicle"})
+job = project.autolabel("batch-id", model="gemini-4-argon-boxes", ontology={"a green umbrella": "umbrella"},
+                        reference_examples=["image-id-1", "image-id-2"])
 project.autolabel_job(job["jobId"])["status"]
 ```
 
@@ -509,6 +529,29 @@ roboflow eval compare --project my-project --version 3 --frontier-metric mAP5095
 Reads existing evaluations; does not start new ones. Requires `model-eval:read`
 and workspace Model Evaluation access.
 
+### Custom Blocks
+
+Use a workspace-wide credential. A workspace API key owns its private drafts.
+Review the check report before publishing. Running tests executes Python on Serverless.
+
+```bash
+roboflow folder list --json
+roboflow custom-block access --folder-id "$FOLDER_ID" --json
+roboflow custom-block list --json
+roboflow custom-block get "$BLOCK_ID" --block-version 1 --json
+roboflow custom-block run-tests "$BLOCK_ID" --body '{"version":1,"draftId":null}' --json
+roboflow custom-block check "$BLOCK_ID" --body @draft-target.json --json
+roboflow custom-block preview-video "$BLOCK_ID" --body @clip.json --json
+```
+
+Use `folderId` in the draft body to create a block in a folder. To move a published
+block, review `usage` and check access in both libraries. Run
+`roboflow custom-block move "$BLOCK_ID" --body @move.json --yes --json` with
+`expectedVersion`, `expectedFolderId` and `folderId`. Use `null` for the workspace
+library. Existing pins keep their embedded code.
+
+See the [Custom Block library](https://docs.roboflow.com/workflows/build/custom-block-library) for request fields and version upgrades.
+
 ### Evaluate Workflows (Workflow Evals)
 
 ```bash
@@ -523,10 +566,13 @@ roboflow workflow-eval dataset create --body @dataset.json
 roboflow workflow-eval case upload ./image.png --dataset <dataset-id>   # prints artifactId
 roboflow workflow-eval case add --dataset <dataset-id> --body @case.json
 roboflow workflow-eval case import --dataset <dataset-id> --input-field image --from-dataset my-project:valid
+roboflow workflow-eval case list --dataset <dataset-id> --include-inputs --json
 roboflow workflow-eval create --name "Answer accuracy" --spec <spec-id> --dataset <dataset-id>
 
 # Bind a Workflow, run it, and read results.
 roboflow workflow-eval binding suggest --spec <spec-id> --dataset <dataset-id> --workflow <workflow-id> --json
+# Check the saved Workflows and bindings before starting a Run.
+roboflow workflow-eval run readiness --eval <eval-id> --json
 roboflow workflow-eval run start --eval <eval-id> --body @run.json --wait
 roboflow workflow-eval execution overview <execution-id> --eval <eval-id> --run <run-id> --json
 roboflow workflow-eval execution results <execution-id> --eval <eval-id> --run <run-id> --failed-check
