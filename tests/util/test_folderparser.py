@@ -530,3 +530,17 @@ def _assertJsonMatchesFile(actual, filename):
     with open(filename) as file:
         expected = json.load(file)
         return actual == expected
+
+
+class TestDecideSplitFromFolders(unittest.TestCase):
+    def test_split_folder_decides_over_file_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for path in ("images/val/a.jpg", "val/images/b.jpg", "test/images/train_station.jpg"):
+                image = os.path.join(folder, path)
+                os.makedirs(os.path.dirname(image), exist_ok=True)
+                open(image, "wb").close()
+            splits = {i["file"]: i["split"] for i in folderparser.parsefolder(folder)["images"]}
+        self.assertEqual(
+            splits,
+            {"/images/val/a.jpg": "valid", "/val/images/b.jpg": "valid", "/test/images/train_station.jpg": "test"},
+        )

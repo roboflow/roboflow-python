@@ -542,6 +542,12 @@ def _load_labelmaps(folder, labelmaps):
 
 def _decide_split(images):
     for i in images:
+        # A split folder (train/, val/, valid/, test/...) decides first, so Ultralytics'
+        # images/val/ is not uploaded as train and file names cannot override it.
+        split = _directory_split(i["dirname"])
+        if split:
+            i["split"] = split
+            continue
         fullkey = i["fullkey"]
         if "valid" in fullkey:
             i["split"] = "valid"
