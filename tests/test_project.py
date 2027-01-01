@@ -1158,6 +1158,22 @@ class TestProject(RoboflowTest):
         results = self.project.search()
         self.assertEqual(len(results), 2)
 
+    def test_search_all_rejects_nonpositive_limit_before_search(self):
+        with patch.object(self.project, "search", return_value=[]) as search:
+            for limit in (0, -1):
+                with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "limit"):
+                    next(self.project.search_all(limit=limit))
+            search.assert_not_called()
+
+    def test_search_all_skips_empty_pages(self):
+        page = [{"id": "one"}, {"id": "two"}]
+        with patch.object(self.project, "search", side_effect=[page, []]) as search:
+            self.assertEqual(list(self.project.search_all(offset=4, limit=2)), [page])
+            self.assertEqual([call.kwargs["offset"] for call in search.call_args_list], [4, 6])
+
+        with patch.object(self.project, "search", return_value=[]):
+            self.assertEqual(list(self.project.search_all()), [])
+
     def test_search_raises_the_api_error(self):
         message = "Invalid search request."
         responses.add(

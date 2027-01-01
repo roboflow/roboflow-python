@@ -875,7 +875,7 @@ class Project:
             like_image (str): name of an image in your dataset to use if you want to find images similar to that one
             prompt (str): search prompt
             offset (int): offset of results
-            limit (int): limit of results
+            limit (int): Number of results per page. Must be positive.
             tag (str): tag that an image must have
             class_name (str): class name that an image must have
             in_dataset (bool): whether an image must be in this project's dataset
@@ -890,7 +890,7 @@ class Project:
                 embedding, user_metadata.
 
         Returns:
-            A generator yielding pages of media that match the search criteria. Every hit
+            A generator yielding non-empty pages of media that match the search criteria. Every hit
             carries ``mediaType``; video hits add a signed ``videoUrl`` when ``url`` is
             requested in ``fields``.
 
@@ -911,6 +911,9 @@ class Project:
             >>>     for video in page:
             >>>         print(video["id"])
         """  # noqa: E501 // docs
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+
         if fields is None:
             fields = ["id", "created"]
 
@@ -930,6 +933,9 @@ class Project:
                 annotation_job_id=annotation_job_id,
                 media_types=media_types,
             )
+
+            if not data:
+                break
 
             yield data
 
