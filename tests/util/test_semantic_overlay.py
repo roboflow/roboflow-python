@@ -52,7 +52,10 @@ class TestSemanticOverlay(unittest.TestCase):
             larger = np.full((9, 12), 9, dtype=np.uint8)
             larger[::3] = full[::2]
             larger[2::3] = full[1::2]
-            for mask in (region, region * 9, full, larger):
+            # Class 256 would disappear if the labels were cast directly to uint8.
+            wide = region.astype(np.uint16) * 256
+            wide_full = full.astype(np.uint16) * 256
+            for mask in (region, region * 9, full, larger, wide, wide_full):
                 encoded = base64.b64encode(cv2.imencode(".png", mask)[1]).decode()
                 group = PredictionGroup.create_prediction_group(
                     {"segmentation_mask": encoded}, path, SEMANTIC_SEGMENTATION_MODEL, {"width": 12, "height": 6}
