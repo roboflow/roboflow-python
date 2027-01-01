@@ -60,6 +60,11 @@ def mask_image(image, encoded_mask, transparency=60):
     np_data = np.frombuffer(base64.b64decode(encoded_mask), np.uint8)
     mask = cv2.imdecode(np_data, cv2.IMREAD_UNCHANGED)
 
+    # OpenCV needs an 8-bit selection mask. Test for foreground before narrowing
+    # so class IDs such as 256 do not wrap to background.
+    if mask.dtype == np.uint16:
+        mask = (mask != 0).astype(np.uint8)
+
     # Resize discrete class IDs without blending foreground into background.
     image_size = image.shape[1::-1]
     mask_size = mask.shape[1::-1]
