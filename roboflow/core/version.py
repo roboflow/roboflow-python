@@ -43,7 +43,6 @@ from roboflow.util.model_processor import (
     package_custom_weights_interactive,
     validate_model_type_for_project,
 )
-from roboflow.util.redact import redact_api_key
 from roboflow.util.train_recipe import fold_epochs_into_recipe
 from roboflow.util.versions import get_model_format, get_wrong_dependencies_versions
 
@@ -747,45 +746,61 @@ class Version:
         validate_model_type_for_project(model_type, self.type, self.project)
 
     def _upload_zip(self, model_type: str, model_path: str, model_file_name: str):
-        res = http.get(
-            f"{API_URL}/{self.workspace}/{self.project}/{self.version}"
-            f"/uploadModel?api_key={self.__api_key}&modelType={model_type}&nocache=true"
-        )
+        """Upload the packaged model archive to a signed URL.
+
+        Raises:
+            rfapi.RoboflowError: If the upload URL cannot be obtained or the
+                upload itself fails, so callers (including the CLI) can tell
+                a failed deploy from a successful one.
+        """
+        res = None
         try:
+            res = http.get(
+                f"{API_URL}/{self.workspace}/{self.project}/{self.version}"
+                f"/uploadModel?api_key={self.__api_key}&modelType={model_type}&nocache=true"
+            )
             if res.status_code == 429:
-                raise RuntimeError(
-                    "This version already has a trained model. Please generate and"
-                    " train a new version in order to upload model to Roboflow."
+                raise rfapi.RoboflowError(
+                    "Model upload was rejected (429). This version may already"
+                    " have a trained model; generate and train a new version"
+                    " in order to upload a model to Roboflow.",
+                    status_code=429,
                 )
-            else:
-                res.raise_for_status()
-        except Exception as e:
-            print(f"An error occured when getting the model upload URL: {redact_api_key(str(e))}")
-            return
-
-        res = http.put(
-            res.json()["url"],
-            data=open(os.path.join(model_path, model_file_name), "rb"),
-        )
-        try:
             res.raise_for_status()
-
-            if self.public:
-                print(
-                    f"View the status of your deployment at: {APP_URL}/{self.workspace}/{self.project}/{self.version}"
-                )
-                print(
-                    "Share your model with the world at:"
-                    f" {UNIVERSE_URL}/{self.workspace}/{self.project}/"
-                    f"model/{self.version}"
-                )
-            else:
-                print(
-                    f"View the status of your deployment at: {APP_URL}/{self.workspace}/{self.project}/{self.version}"
-                )
-
+        except rfapi.RoboflowError:
+            raise
         except Exception as e:
-            print(f"An error occured when uploading the model: {redact_api_key(str(e))}")
+            raise rfapi.RoboflowError(
+                f"Failed to get the model upload URL: {e}",
+                status_code=getattr(res, "status_code", None),
+            ) from e
+
+        try:
+            upload_url = res.json()["url"]
+        except Exception as e:
+            raise rfapi.RoboflowError(
+                "The model upload response did not include an upload URL.",
+                status_code=getattr(res, "status_code", None),
+            ) from e
+
+        res = None
+        try:
+            with open(os.path.join(model_path, model_file_name), "rb") as archive:
+                res = http.put(upload_url, data=archive)
+            res.raise_for_status()
+        except Exception as e:
+            raise rfapi.RoboflowError(
+                f"Failed to upload the model: {e}",
+                status_code=getattr(res, "status_code", None),
+            ) from e
+
+        print(f"View the status of your deployment at: {APP_URL}/{self.workspace}/{self.project}/{self.version}")
+        if self.public:
+            print(
+                "Share your model with the world at:"
+                f" {UNIVERSE_URL}/{self.workspace}/{self.project}/"
+                f"model/{self.version}"
+            )
 
     def __download_zip(self, link, location, format):
         """
