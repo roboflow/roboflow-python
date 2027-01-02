@@ -943,38 +943,54 @@ class Workspace:
         model_name: str,
         model_file_name: str,
     ):
+        """Upload the packaged model archive to a signed URL.
+
+        Raises:
+            RoboflowError: If the upload URL cannot be obtained or the
+                upload itself fails, so callers (including the CLI) can tell
+                a failed deploy from a successful one.
+        """
         # This endpoint returns a signed URL to upload the model
-        res = http.post(
-            f"{API_URL}/{self.url}/models/prepareUpload?api_key={self.__api_key}&modelType={model_type}&modelName={model_name}&projectIds={','.join(project_ids)}&nocache=true"
-        )
+        res = None
         try:
+            res = http.post(
+                f"{API_URL}/{self.url}/models/prepareUpload?api_key={self.__api_key}&modelType={model_type}&modelName={model_name}&projectIds={','.join(project_ids)}&nocache=true"
+            )
             res.raise_for_status()
         except Exception as e:
-            error_message = redact_api_key(str(e))
-            status_code = str(res.status_code)
+            detail = ""
+            if res is not None and res.text:
+                detail = f" Response: {res.text[:500]}"
+            raise RoboflowError(
+                f"Failed to get model deployment URL: {e}.{detail}",
+                status_code=getattr(res, "status_code", None),
+            ) from e
 
-            print("\n\033[91m❌ ERROR\033[0m: Failed to get model deployment URL")
-            print("\033[93mDetails\033[0m:", error_message)
-            print("\033[93mStatus\033[0m:", status_code)
-            print(f"\033[93mResponse\033[0m:\n{res.text}\n")
-            return
+        try:
+            upload_url = res.json()["url"]
+        except Exception as e:
+            raise RoboflowError(
+                "The model deployment response did not include an upload URL.",
+                status_code=getattr(res, "status_code", None),
+            ) from e
 
         # Upload the model to the signed URL
-        res = http.put(
-            res.json()["url"],
-            data=open(os.path.join(model_path, model_file_name), "rb"),
-        )
+        res = None
         try:
+            with open(os.path.join(model_path, model_file_name), "rb") as archive:
+                res = http.put(upload_url, data=archive)
             res.raise_for_status()
-
-            for project_id in project_ids:
-                print(
-                    f"View the status of your deployment for project {project_id} at:"
-                    f" {APP_URL}/{self.url}/{project_id}/models"
-                )
-
         except Exception as e:
-            print(f"An error occured when uploading the model: {redact_api_key(str(e))}")
+            raise RoboflowError(
+                f"Failed to upload the model: {e}",
+                status_code=getattr(res, "status_code", None),
+            ) from e
+
+        for project_id in project_ids:
+            print(
+                f"View the status of your deployment for project {project_id} at:"
+                f" {APP_URL}/{self.url}/{project_id}/models"
+            )
 
     def search(
         self,
